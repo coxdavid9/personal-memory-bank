@@ -1,7 +1,7 @@
 name: Jarvis reminders
 on:
-  schedule:
-    - cron: '3-58/5 * * * *'
+  # Automatic reminders paused while Jarvis is unused.
+  # To resume, restore schedule: [{ cron: '3-58/5 * * * *' }].
   workflow_dispatch:
 permissions:
   id-token: write
