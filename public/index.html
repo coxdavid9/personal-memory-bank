@@ -110,7 +110,7 @@ main#contentScroller{flex:1 1 auto;min-height:0;width:100%;overflow-x:hidden;ove
 <main id="contentScroller">
 <section id="approvalBar" class="approval-bar" style="display:none"><div id="approvals"></div></section>
 <nav class="view-tabs" aria-label="Jarvis view"><button id="todayTab" class="btn secondary" aria-pressed="false" onclick="showJarvisView('today')">Today</button><button id="chatTab" class="btn secondary" aria-pressed="true" onclick="showJarvisView('chat')">Chat</button></nav>
-<section id="todayView" hidden><div class="attention-head"><h2>Your next actions</h2><button id="attentionRefresh" class="btn secondary" onclick="loadAttention()">Refresh</button></div><div id="attentionStatus" class="attention-status" role="status"></div><div id="attentionItems" class="attention-grid"></div><section id="mailFollowups"></section></section>
+<section id="todayView" hidden><section id="dayReview"></section><div class="attention-head"><h2>Your next actions</h2><button id="attentionRefresh" class="btn secondary" onclick="loadAttention()">Refresh</button></div><div id="attentionStatus" class="attention-status" role="status"></div><div id="attentionItems" class="attention-grid"></div><section id="mailFollowups"></section></section>
 <div id="chatView" class="grid">
 <section class="card chat">
   <div class="chat-head">
@@ -247,25 +247,33 @@ function attentionCardHtml(item){
  const label=visible?'':state?.status==='handled'?'Handled':'Snoozed until '+new Date(state?.snoozed_until).toLocaleString();
  return `<article class="attention-card ${visible?'':'handled'}"><span class="badge">${esc(item.domain)}${item.domain==='project'&&item.repository?' · '+esc(item.repository.split('/').pop()):''}</span><h3>${esc(attentionCardTitle(item))}</h3>${item.tracked?'<p class="muted">'+esc(item.evidence)+'</p>':''}<details><summary>Why this surfaced</summary><p>${esc(item.why)}</p>${attentionCardTitle(item)!==String(item.text||'').replace(/\s+/g,' ').trim()?'<p>'+esc(item.text)+'</p>':''}${item.evidence?'<p class="muted">'+esc(item.evidence)+'</p>':''}</details><div class="attention-controls">${open}${visible?`<button class="btn" onclick="decideAttentionItem('${id}','handled',this)">Mark handled</button><button class="btn secondary" onclick="decideAttentionItem('${id}','snoozed',this)">Snooze 24h</button>`:`<button class="btn secondary" onclick="decideAttentionItem('${id}','active',this)">Undo</button>`}</div>${label?'<div class="attention-state">'+esc(label)+'</div>':''}</article>`;
 }
+function renderDayReview(d){
+ if(!d)return;
+ document.getElementById('dayReview').innerHTML='<h2>'+esc(d.period)+' · '+esc(d.date)+'</h2>'+
+ (d.calendarUnavailable?'<p>Yahoo Calendar unavailable.</p>':d.upcoming.length?'<p class="muted">Next 48 hours</p>'+d.upcoming.map(x=>'<p><strong>'+esc(x.when)+'</strong> · '+esc(x.title)+(x.recurring?' (recurring)':'')+'</p>').join(''):'<p>No Yahoo appointments returned for the next 48 hours.</p>')+
+ (d.done.length?'<details><summary>Handled today · '+d.done.length+'</summary>'+d.done.map(x=>'<p>'+esc(x.label)+'</p>').join('')+'</details>':'');
+}
 let followupMail=null,lastTodayCheck=0;
 function renderFollowups(){
  const panel=document.getElementById('mailFollowups');
  if(!panel||!followupMail)return;
  const m=followupMail,open=m.yahoo.filter(attentionIsVisible),answered=m.waiting.filter(attentionIsVisible);
+ const older=m.older.filter(attentionIsVisible);
  const extra=open.filter(x=>!attentionItems.some(y=>y.id===x.id));
- const held=[...m.yahoo,...m.waiting].filter(x=>!attentionIsVisible(x)&&!attentionItems.some(y=>y.id===x.id));
+ const held=[...m.yahoo,...m.waiting,...m.older].filter(x=>!attentionIsVisible(x)&&!attentionItems.some(y=>y.id===x.id));
  const sample=m.unavailable?'Inbox unavailable. Showing saved requests only.':'Checked '+m.inboxSample+' messages, including read mail.';
  const sent=typeof m.sentSample==='number'?m.sentSample+' sent messages checked.':'Sent mail unavailable. Reply status uncertain.';
  panel.innerHTML='<div class="attention-head"><h2>Yahoo follow-ups · '+open.length+' open</h2></div><p class="muted">'+esc(sample+' '+sent)+'</p>'+
  (extra.length?'<div class="attention-grid">'+extra.map(attentionCardHtml).join('')+'</div>':open.length?'<p>Open requests appear above.</p>':m.unavailable?'':'<p>No tracked requests are open.</p>')+
  (answered.length?'<details><summary>Answered · '+answered.length+'</summary><p>These have a later Sent match. Check for remaining steps.</p><div class="attention-grid">'+answered.map(attentionCardHtml).join('')+'</div></details>':'')+
+ (older.length?'<details><summary>Older requests to verify · '+older.length+'</summary><div class="attention-grid">'+older.map(attentionCardHtml).join('')+'</div></details>':'')+
  (held.length?'<details><summary>Handled or snoozed</summary>'+held.map(attentionCardHtml).join('')+'</details>':'');
 }
 function renderAttention(){renderFollowups();const visible=attentionItems.filter(attentionIsVisible);const hidden=attentionItems.filter(x=>!attentionIsVisible(x));document.getElementById('attentionItems').innerHTML=(visible.length?visible.map(attentionCardHtml).join(''):'<p class="muted">No current actions surfaced from the connected sources.</p>')+(hidden.length?'<details><summary>Handled or snoozed ('+hidden.length+')</summary>'+hidden.map(attentionCardHtml).join('')+'</details>':'');}
 async function loadAttentionState(){const data=await api('/api/attention/state');attentionStates=new Map((data.states||[]).map(x=>[x.id,x]));attentionStateChecked=Date.now();renderAttention();renderMessages();}
-async function loadAttention(){if(attentionBusy)return;attentionBusy=true;setWorking();const status=document.getElementById('attentionStatus'),button=document.getElementById('attentionRefresh');button.disabled=true;status.textContent='Checking connected sources…';try{const data=await api('/api/attention');followupMail=data.mail||null;attentionItems=data.items||[];await loadAttentionState();attentionLoaded=true;lastTodayCheck=Date.now();status.textContent='Checked '+new Date(data.checkedAt).toLocaleTimeString();}catch(e){status.textContent=e.message;}finally{button.disabled=false;attentionBusy=false;setWorking();}}
+async function loadAttention(){if(attentionBusy)return;attentionBusy=true;setWorking();const status=document.getElementById('attentionStatus'),button=document.getElementById('attentionRefresh');button.disabled=true;status.textContent='Checking connected sources…';try{const data=await api('/api/attention');if(data.review)renderDayReview(data.review);followupMail=data.mail||null;attentionItems=data.items||[];await loadAttentionState();attentionLoaded=true;lastTodayCheck=Date.now();status.textContent='Checked '+new Date(data.checkedAt).toLocaleTimeString();}catch(e){status.textContent=e.message;}finally{button.disabled=false;attentionBusy=false;setWorking();}}
 function showJarvisView(view){const today=view==='today';document.getElementById('todayView').hidden=!today;document.getElementById('chatView').style.display=today?'none':'';document.getElementById('todayTab').setAttribute('aria-pressed',String(today));document.getElementById('chatTab').setAttribute('aria-pressed',String(!today));if(today&&(!attentionLoaded||Date.now()-lastTodayCheck>900000))loadAttention();}
-function findAttention(id){return attentionItems.find(x=>x.id===id)||followupMail?.yahoo.find(x=>x.id===id)||followupMail?.waiting.find(x=>x.id===id)||messages.flatMap(m=>m.actions||[]).find(x=>x.type==='attention.item'&&x.id===id);}
+function findAttention(id){return attentionItems.find(x=>x.id===id)||followupMail?.yahoo.find(x=>x.id===id)||followupMail?.older.find(x=>x.id===id)||followupMail?.waiting.find(x=>x.id===id)||messages.flatMap(m=>m.actions||[]).find(x=>x.type==='attention.item'&&x.id===id);}
 function openAttention(id){const item=findAttention(id);if(!item)return;showJarvisView('chat');document.getElementById('message').value=item.domain==='email'?`Read my ${item.source==='yahoo'?'Yahoo':'work Gmail'} email with message id ${item.uid}. Tell me what it asks and whether it still needs a response.`:`Help me with this action: ${item.text}. Verify the current source before proposing changes.`;send();}
 async function decideAttentionItem(id,status,button){button.disabled=true;try{const data=await api('/api/attention/'+id+'/decision',{method:'POST',body:JSON.stringify({status,hours:24})});if(data.approvalRequired||data.ok===false)throw new Error('The decision was not saved.');attentionStates.set(id,{id,status,snoozed_until:data.snoozedUntil});renderAttention();renderMessages();}catch(e){alert(e.message);}finally{button.disabled=false;}}
 
