@@ -111,7 +111,8 @@ function sameEventStart(existing, requested) {
  // Expand recurring records locally; keep source records untouched for write operations.
 function expandRecurring(data,start,end) {
   const imported=require('ical.js');
-  const ICAL=imported.default || imported;
+  const ICAL=imported.ICAL || imported.default || imported;
+  if(typeof ICAL.parse !== 'function' || typeof ICAL.Component !== 'function' || typeof ICAL.Event !== 'function') throw new TypeError('Unsupported iCalendar module export shape: '+Object.keys(imported).slice(0,12).join(','));
   const root=new ICAL.Component(ICAL.parse(data));
   const zones=root.getAllSubcomponents('vtimezone');
   for(const zone of zones) ICAL.TimezoneService.register(new ICAL.Timezone(zone));
