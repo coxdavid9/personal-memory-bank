@@ -624,6 +624,7 @@ function buildToolDeps({ actions = [], runId = null, skipPolicy = false, overrid
     deliverWorkflowMessage,
     caldav,
     googleCalendar,
+    googleCalendarConnected: googleOAuth.isConnected(),
     emailClients,
     github,
     renderOps,
