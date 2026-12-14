@@ -14,3 +14,8 @@ test('Failed personal calendar is not reported as successful empty calendar',asy
  const result=await executeAgentTool('get_calendar_events',{days:7},{skipPolicy:true,caldav:{isConfigured:()=>true,listUpcomingEvents:async()=>{throw Error('Unavailable');}}});
  assert.equal(result.ok,false);assert.equal(result.personalStatus,'failed');
 });
+
+test('calendar read reports safe HTTP failure without exposing provider response',async()=>{
+ const result=await executeAgentTool('get_calendar_events',{days:7},{skipPolicy:true,caldav:{isConfigured:()=>true,listUpcomingEvents:async()=>{throw Object.assign(new Error('private response'),{status:403});}}});
+ assert.equal(result.ok,false);assert.equal(result.personalError,'Calendar provider returned HTTP 403.');
+});
