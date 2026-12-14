@@ -17,7 +17,7 @@ function signalKey(signal){
 function collectProactiveSignals(context, now=new Date()){
   const signals=[]; const nowMs=now.getTime();
   const calendars=context?.priorityContext?.calendar||{};
-  const events=[...(calendars.personal||[]),...(calendars.work||[])].filter(e=>e.start&&String(e.start).includes('T')).map(e=>({...e,_start:new Date(String(e.start).replace(/\[.*\]$/,'')).getTime(),_end:new Date(String(e.end||e.start).replace(/\[.*\]$/,'')).getTime()})).filter(e=>Number.isFinite(e._start));
+  const events=[...(calendars.personal||[]),...(calendars.work||[])].filter(e=>e.start&&String(e.start).includes('T')).map(e=>({...e,_start:require('./day-review').instant(e.start,e.timezone),_end:require('./day-review').instant(e.end||e.start,e.timezone)})).filter(e=>Number.isFinite(e._start));
   const generic=t=>/^(busy|focus|hold|office)$/i.test(String(t||'').trim());
   for(let i=0;i<events.length;i++)for(let j=i+1;j<events.length;j++){const a=events[i],b=events[j];if(generic(a.title)||generic(b.title))continue;if(a._start<b._end&&b._start<a._end&&Math.max(a._start,b._start)>nowMs){signals.push({kind:'calendar_conflict',priority:90,title:`Calendar conflict: ${a.title} / ${b.title}`,detail:'Two different upcoming commitments overlap.'});}}
   for(const ev of events){const mins=(ev._start-nowMs)/60000;if(mins>=0&&mins<=45&&!generic(ev.title))signals.push({kind:'calendar_soon',priority:75,title:`Coming up: ${ev.title}`,detail:`Starts in about ${Math.max(1,Math.round(mins))} minutes.`});}
