@@ -14,6 +14,7 @@ function setup(attentionBusy = false) {
     imageFile: {}
   };
   const context = vm.createContext({
+    showJarvisView(view) { elements.activeView=view; },
     document: { getElementById: id => elements[id], querySelector: () => null,
       createElement: () => ({}), head: { appendChild() {} }, readyState: 'complete' },
     api: () => new Promise((resolve, reject) => requests.push({resolve, reject})),
@@ -28,9 +29,11 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 test('installed attachment send handler shows working until successful completion', async () => {
   const {context, elements, requests} = setup();
   context.send();
+    assert.equal(elements.activeView, 'chat');
   assert.equal(elements.app.working, true);
   assert.equal(elements.statusLine.textContent, 'Working');
   context.send();
+    assert.equal(elements.activeView, 'chat');
   assert.equal(requests.length, 1);
   requests[0].resolve({reply:'Done'});
   await flush();
@@ -40,6 +43,7 @@ test('installed attachment send handler shows working until successful completio
 test('installed send handler clears working after failure', async () => {
   const {context, elements, requests} = setup();
   context.send();
+    assert.equal(elements.activeView, 'chat');
   requests[0].reject(new Error('Unavailable'));
   await flush();
   assert.equal(elements.app.working, false);
@@ -48,6 +52,7 @@ test('installed send handler clears working after failure', async () => {
 test('installed send handler keeps working during concurrent Today refresh', async () => {
   const {context, elements, requests} = setup(true);
   context.send();
+    assert.equal(elements.activeView, 'chat');
   requests[0].resolve({reply:'Done'});
   await flush();
   assert.equal(elements.app.working, true);
