@@ -44,7 +44,7 @@ function compose(context,done,now){
   const d=review(context,done,now),p=context.priorityContext;
   const items=p.candidates.filter(x=>!['market','job','jobs'].includes(x.domain)&&x.source!=='gmail'&&!/\bCMA\b/i.test(x.text)).slice(0,3);
   const lines=['### '+d.period+' · '+d.date];
-  if(done.length)lines.push('Handled today: '+done.map(x=>x.label).join(' · '));
+  if(done.length)lines.push('Handled today: '+(done.length>2 ? done.length+' items. See Today for details.' : done.map(x=>x.label).join(' · ')));
   if(d.calendarUnavailable)lines.push('Yahoo Calendar unavailable.');
   else if(d.upcoming.length) lines.push('Next 48 hours',...d.upcoming.slice(0,5).map(e=>'- '+e.when+' · '+e.title+(e.recurring?' (recurring)':'')));
   else lines.push('No Yahoo appointments returned for the next 48 hours.');
