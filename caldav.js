@@ -107,6 +107,33 @@ function sameEventStart(existing, requested) {
   return new Date(existing.start).getTime() === new Date(requested.start).getTime();
 }
 
+
+ // Expand recurring records locally; keep source records untouched for write operations.
+function expandRecurring(data,start,end) {
+  const ICAL=require('ical.js');
+  const root=new ICAL.Component(ICAL.parse(data));
+  const zones=root.getAllSubcomponents('vtimezone');
+  for(const zone of zones) ICAL.TimezoneService.register(new ICAL.Timezone(zone));
+  const components=root.getAllSubcomponents('vevent');
+  const output=[];
+  const format=t=>t.isDate?t.toString():t.toString()+(t.zone.tzid!=='UTC'&&t.zone.tzid!=='floating'?'['+t.zone.tzid+']':'');
+  for(const component of components) {
+    if(component.hasProperty('recurrence-id')) continue;
+    const event=new ICAL.Event(component,{exceptions:components.filter(c=>c.hasProperty('recurrence-id')&&c.getFirstPropertyValue('uid')===component.getFirstPropertyValue('uid'))});
+    const iterator=event.iterator();
+    for(let count=0;;count++){
+      if(count>=100000) throw new Error('Calendar recurrence iteration limit exceeded.');
+      const next=iterator.next(); if(!next)break;
+      if(next.toJSDate()>=new Date(end))break;
+      const occurrence=event.getOccurrenceDetails(next);
+      if(occurrence.item.component.getFirstPropertyValue('status')==='CANCELLED')continue;
+      if(occurrence.startDate.toJSDate()>=new Date(end)||occurrence.endDate.toJSDate()<new Date(start))continue;
+      output.push({uid:event.uid,title:occurrence.item.summary||'(Untitled event)',start:format(occurrence.startDate),end:format(occurrence.endDate),location:occurrence.item.location||null,timezone:occurrence.startDate.zone.tzid==='floating'?null:occurrence.startDate.zone.tzid,recordedAt:null});
+    }
+  }
+  return output;
+}
+
 class CalDAVClient {
   constructor({ baseUrl, username, password, calendarName = 'Agent', calendarUrl = '', fetchImpl = fetch } = {}) {
     this.baseUrl = baseUrl ? new URL(baseUrl).toString() : '';
@@ -246,7 +273,7 @@ class CalDAVClient {
     if (!/<(?:[A-Za-z_][\w.-]*:)?multistatus\b/i.test(xml) || /HTTP\/\S+\s+[45]\d{2}\b/i.test(xml)) throw new Error('Calendar events could not be verified. No calendar write was attempted.');
     const parseDateValue=(raw,tzid=null)=>{const value=String(raw||'').trim();if(!value)return null;if(/^\d{8}$/.test(value))return value.slice(0,4)+'-'+value.slice(4,6)+'-'+value.slice(6,8);const m=value.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/);if(!m)return value;const iso=m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]+':'+m[5]+':'+m[6];return m[7]?iso+'Z':iso+(tzid?'['+tzid+']':'');};
     const unfold=text=>String(text||'').replace(/\r?\n[ \t]/g,''); const events=[];
-    for(const response of responses(xml)){const calendarData=tag(response,'calendar-data');if(!calendarData)continue;const data=unfold(calendarData);const matches=data.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/gi)||[];
+    for(const response of responses(xml)){const calendarData=tag(response,'calendar-data');if(!calendarData)continue;const data=unfold(calendarData);if(!includeSource && /(?:^|\n)(?:RRULE|RDATE)(?:[;:])/i.test(data)){events.push(...expandRecurring(data,start,end));continue;}const matches=data.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/gi)||[];
       for(const block of matches){const line=name=>{const re=new RegExp('(?:^|\\n)'+name+'(?:;([^:]*))?:([^\\n]*)','i');const m=block.match(re);return m?{value:m[2].trim(),params:m[1]||''}:null;};const getTz=e=>e&&e.params.match(/(?:^|;)TZID=([^;:]+)/i)?.[1]||null;const summary=line('SUMMARY'),dtstart=line('DTSTART'),dtend=line('DTEND'),location=line('LOCATION'),uid=line('UID'),recorded=line('CREATED')||line('DTSTAMP');if(!dtstart)continue;events.push({uid:uid?.value||null,title:unescapeCalendarText(summary?.value||'(Untitled event)'),start:parseDateValue(dtstart.value,getTz(dtstart)),end:dtend?parseDateValue(dtend.value,getTz(dtend)):null,location:location?.value||null,timezone:getTz(dtstart),recordedAt:recorded?parseDateValue(recorded.value):null,...(includeSource?{source:{href:tag(response,'href'),etag:tag(response,'getetag'),ics:calendarData}}:{})});}
     } return events.sort((a,b)=>String(a.start).localeCompare(String(b.start)));
   }
