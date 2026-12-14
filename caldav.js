@@ -110,7 +110,8 @@ function sameEventStart(existing, requested) {
 
  // Expand recurring records locally; keep source records untouched for write operations.
 function expandRecurring(data,start,end) {
-  const ICAL=require('ical.js');
+  const imported=require('ical.js');
+  const ICAL=imported.default || imported;
   const root=new ICAL.Component(ICAL.parse(data));
   const zones=root.getAllSubcomponents('vtimezone');
   for(const zone of zones) ICAL.TimezoneService.register(new ICAL.Timezone(zone));
