@@ -444,6 +444,7 @@ async function getAgentContext(db = pool, options = {}) {
   const enabledKeys = new Set(capabilities.rows.filter(row => row.enabled).map(row => row.key));
   const currentMemories = enabledKeys.has('memory') ? memories.rows.filter(row => !isStalePortfolioGuidance(row.text)) : [];
   const actionableMemories = currentMemories.filter(row => !row.done && !isDismissedJobText(row.text));
+  radarCalendar.personal=await require('./bill-status').outstanding(db,radarCalendar.personal);
   const baseItems = buildAttentionCandidates({memories:actionableMemories,jobs:jobs.rows,github:githubRadar,email:{},calendar:radarCalendar,market:radarMarket,approvals:radarApprovals});
   for(const m of actionableMemories){
     if(m.type==='Follow-up'&&!m.due)
@@ -703,11 +704,18 @@ async function runAgent(message, imageDataUrl = null, fileIds = []) {
   const brief = reporting && live.briefing(message);
   const evidencePromise = reporting && !direct?.mail ? live.collect(runRead) : null;
   const context = reporting || direct ? await getAgentContext(pool) : await getAgentContext(pool, { includeGithub: isWorkPriorityQuestion(message) });
+  const bills=require('./bill-status');
+  const payment=plain && bills.statement(message);
+  if(payment!==null && plain){
+    const enabled=context.capabilities.some(c=>c.key==='calendar'&&c.enabled);
+    return {actions,text:await bills.record(payment,pool,enabled?caldav:null,runRead)};
+  }
   if(direct?.days){
     const enabled=context.capabilities.some(c=>c.key==='calendar'&&c.enabled);
     return {actions,text:await reads.schedule(enabled?caldav:null,direct.days,runRead)};
   }
   const [evidence,personal] = await Promise.all([evidencePromise,brief || direct?.mail ? daily.personal(context,runRead,emailClients.yahoo,brief?caldav:null,pool) : undefined]);
+  if(brief)personal.events=await bills.outstanding(pool,personal.events);
   if(direct?.mail){delete personal.memories;delete personal.events;}
   if(personal?.followups){
     for(const item of personal.followups.open.slice(0,3))actions.push({type:'attention.item',...item});
