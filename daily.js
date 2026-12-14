@@ -13,7 +13,7 @@ async function inbox(yahoo){
     const ids=await client.search({all:true},{uid:true});
     if(!Array.isArray(ids))throw Error('No IMAP response');
     if(!ids.length)return [];
-    const rows=await client.fetchAll(ids.slice(-25),{envelope:true,bodyStructure:true,flags:true},{uid:true});
+    const rows=await client.fetchAll(ids.slice(-60),{envelope:true,bodyStructure:true,flags:true},{uid:true});
     const parts=new Map();
     for(const row of rows){
       const node=part(row.bodyStructure,'text/plain')||part(row.bodyStructure,'text/html');
@@ -44,7 +44,7 @@ async function inbox(yahoo){
     return messages;
   });
 }
-async function personal(context,run,yahoo,calendar){
+async function personal(context,run,yahoo,calendar,db=null){
   const enabled=k=>context.capabilities.some(c=>c.key===k&&c.enabled);
   async function source(name,available,fn){
     if(!available)return {unavailable:'disabled or disconnected'};
@@ -63,8 +63,11 @@ async function personal(context,run,yahoo,calendar){
   const verified=Array.isArray(sent);
   const email=Array.isArray(messages)?annotateConversationState(messages,verified?sent:[],{sentVerified:verified})
     .map(({conversationState,repliedAt,subject,date,sender,read,excerpt,uid})=>({uid,subject,date,sender,read,excerpt,repliedAt})):messages;
-  return {events,email,sentSample:verified?sent.length:sent,
+  const tracker=mail&&db ? await require('./followups').sync(db,Array.isArray(messages)?messages:[],verified?sent:null) : null;
+  const visible=tracker&&Array.isArray(email)?email.filter(m=>!tracker.hidden.has(m.uid)):email;
+  return {events,email:visible,inboxSample:Array.isArray(email)?email.length:null,
+    followups:tracker?{open:tracker.open,waiting:tracker.waiting}:null,sentSample:verified?sent.length:sent,
     memories:enabled('memory')?context.priorityContext.memories.map(m=>({...m,text:m.text.split(/(?<=[.!?])\s+/).filter(t=>!excluded.test(t)).join(' ')})).filter(m=>m.text.trim()):{unavailable:'disabled'}};
 }
-const instructions = ' Keep the ENTIRE briefing under 350 words, one short line per project, no repeated evidence. Cite saved priorities explicitly. Omit paused topics entirely. A CI failure email is historical only, NEVER rank it unless current live checks on the same SHA confirm failure. Pending is not failure. Do not resurrect old handoffs or release gates from documentation without current corroboration. Do not treat all saved priorities as deadlines. Sent mail was already matched by message ID or participant and subject; repliedAt is evidence of this comparison. Do not say no Sent data when a sample count exists. Emphasize imminent calendar deadlines and actionable correspondence first. Daily executive briefing in America/Chicago. Lead with up to three actions ranked by urgency, consequence and evidence. Cite date and source per action. Include concrete decisions, risks and opportunities. No filler. Give seven-day Yahoo appointments including recurring occurrences, times and titles. Review latest 25 inbox messages including read; check requests in excerpts, latest thread and replies in last 50 sent. RepliedAt suggests answered, not resolution. No match alone does not imply action. Distinguish waiting, FYI, completed, reply needed and uncertain. Mention sample counts and missing bodies/sources. Use saved commitments, flag stale data. Exclude job searches, CMA, work Gmail and investments. Never reveal codes or secrets.';
+const instructions = ' Keep the ENTIRE briefing under 350 words, one short line per project, no repeated evidence. Cite saved priorities explicitly. Omit paused topics entirely. A CI failure email is historical only, NEVER rank it unless current live checks on the same SHA confirm failure. Pending is not failure. Do not resurrect old handoffs or release gates from documentation without current corroboration. Do not treat all saved priorities as deadlines. Sent mail was already matched by message ID or participant and subject; repliedAt is evidence of this comparison. Do not say no Sent data when a sample count exists. Emphasize imminent calendar deadlines and actionable correspondence first. Daily executive briefing in America/Chicago. Lead with up to three actions ranked by urgency, consequence and evidence. Cite date and source per action. Include concrete decisions, risks and opportunities. No filler. Give seven-day Yahoo appointments including recurring occurrences, times and titles. Review inboxSample messages (up to 60 including read). Never treat a read flag as handled. Omit marketing and promotions. Include outstanding older saved followups when material. Waiting items have a sent match, do not ask David to reply again. Some reviewed messages can be suppressed by handled/snoozed decisions; check requests in excerpts, latest thread and replies in last 50 sent. RepliedAt suggests answered, not resolution. No match alone does not imply action. Distinguish waiting, FYI, completed, reply needed and uncertain. Mention sample counts and missing bodies/sources. Use saved commitments, flag stale data. Exclude job searches, CMA, work Gmail and investments. Never reveal codes or secrets.';
 module.exports={personal,instructions,inbox};
