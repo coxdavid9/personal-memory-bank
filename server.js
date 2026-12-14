@@ -655,7 +655,7 @@ async function runAgent(message, imageDataUrl = null, fileIds = []) {
   const reporting = !live.briefing(message) && live.report(message) && !imageDataUrl && !fileIds.length && !/delegat|specialist/i.test(message);
   const runRead = (name,args,execute)=>executeSkill(name,args,{pool,execute});
   const evidence = reporting ? await live.collect(runRead) : null;
-  const context = await getAgentContext(pool, { includeGithub: !reporting && isWorkPriorityQuestion(message) });
+  const context = reporting ? await getAgentContext(pool) : await getAgentContext(pool, { includeGithub: isWorkPriorityQuestion(message) });
   if(!reporting&&isWorkPriorityQuestion(message)&&!imageDataUrl&&!fileIds.length){
     const items=context.priorityContext.candidates.slice(0,3);
     return {text:items.length?'Here are your next actions. Open a card, mark it handled, or snooze it.':'No current actions surfaced from the connected sources.',actions:items.map(item=>({type:'attention.item',...item}))};
