@@ -130,7 +130,7 @@ function expandRecurring(data,start,end) {
       const occurrence=event.getOccurrenceDetails(next);
       if(occurrence.item.component.getFirstPropertyValue('status')==='CANCELLED')continue;
       if(occurrence.startDate.toJSDate()>=new Date(end)||occurrence.endDate.toJSDate()<new Date(start))continue;
-      output.push({uid:event.uid,title:occurrence.item.summary||'(Untitled event)',start:format(occurrence.startDate),end:format(occurrence.endDate),location:occurrence.item.location||null,timezone:occurrence.startDate.zone.tzid==='floating'?null:occurrence.startDate.zone.tzid,recordedAt:null});
+      output.push({recurring:true,uid:event.uid,title:occurrence.item.summary||'(Untitled event)',start:format(occurrence.startDate),end:format(occurrence.endDate),location:occurrence.item.location||null,timezone:occurrence.startDate.zone.tzid==='floating'?null:occurrence.startDate.zone.tzid,recordedAt:null});
     }
   }
   return output;
@@ -403,4 +403,3 @@ function buildCalDAVClientFromEnv(fetchImpl = fetch) {
 }
 
 module.exports = { CalDAVClient, buildCalDAVClientFromEnv, buildVEvent };
-
