@@ -44,3 +44,10 @@ test('direct reply to an informational letter appears in answered',()=>{
  const r=reconcile([],[{...msg,excerpt:'Requested document attached.'}],[{date:new Date().toISOString(),inReplyTo:'a'}]);
  assert.equal(r.waiting.length,1);
 });
+test('historical build emails cannot become current obligations in routine triage',()=>{
+ const {triageEvidence}=require('./followups');
+ const data={inboxSample:2,email:[{subject:'[owner/project] Run failed: CI',sender:'GitHub'},msg]};
+ assert.deepEqual(triageEvidence(data,'Which emails need replies?').email,[msg]);
+ assert.equal(triageEvidence(data,'Review GitHub emails').email.length,2);
+ assert.equal(data.email.length,2);
+});
