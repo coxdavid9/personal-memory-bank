@@ -103,7 +103,7 @@ test('published iCalendar package exposes a working parser and recurrence API',(
  assert.equal(typeof ICAL.parse,'function','ical.js export keys: '+Object.keys(imported).join(','));
  assert.equal(typeof ICAL.Component,'function');
  assert.equal(typeof ICAL.Event,'function');
- const doc=['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:one','DTSTART:20260115T160000Z','DTEND:20260115T160500Z','RRULE:FREQ=MONTHLY','SUMMARY:Test','END:VEVENT','END:VCALENDAR'].join('\\r\\n');
+ const doc=['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:one','DTSTART:20260115T160000Z','DTEND:20260115T160500Z','RRULE:FREQ=MONTHLY','SUMMARY:Test','END:VEVENT','END:VCALENDAR'].join('\r\n');
  const ev=new ICAL.Event(new ICAL.Component(ICAL.parse(doc)).getFirstSubcomponent('vevent'));
  const it=ev.iterator();
  assert.equal(it.next().toString(),'2026-01-15T16:00:00Z');
