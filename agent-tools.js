@@ -513,7 +513,7 @@ async function executeAgentTool(name, args, deps) {
     const read=async (client,options,enabled)=>{
       if(!enabled || !client?.isConfigured()) return {status:'not_connected',events:[]};
       try { return {status:'ok',events:await client.listUpcomingEvents(options)}; }
-      catch { return {status:'failed',events:[],error:'Calendar retrieval failed; check provider connection.'}; }
+      catch (err) { const status=Number(err?.status); const error=Number.isInteger(status)&&status>=400&&status<=599 ? 'Calendar provider returned HTTP '+status+'.' : err?.code==='discovery_empty' ? 'Calendar discovery returned no collections.' : err?.message==='Calendar events could not be verified. No calendar write was attempted.' ? 'Calendar provider returned an invalid or unsuccessful multistatus response.' : 'Calendar read failed before events could be verified.'; return {status:'failed',events:[],error}; }
     };
     const [personal,work]=await Promise.all([
       read(deps.caldav,{days,lookbackHours:24},true),
