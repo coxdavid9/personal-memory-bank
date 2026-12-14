@@ -42,3 +42,26 @@ async function collect(run, token=process.env.GITHUB_TOKEN) {
   }));
 }
 module.exports={projects,briefing,report,collect,snapshot};
+
+// Keep commit identity, check scope and source failures out of free-form generation.
+function digest(rows){
+  const clean=value=>String(value).replace(/[\r\n\x00-\x1f<>]/g,' ').slice(0,105);
+  function list(value,label,format){
+    if(!Array.isArray(value))return label+' unavailable ('+clean(value?.unavailable||'unknown')+')';
+    if(!value.length)return 'no '+label+' returned';
+    return label+' '+value.map(format).join(', ');
+  }
+  const ci=checks=>list(checks,'checks',([name,state])=>clean(name)+' '+clean(state));
+  return '### GitHub · recent activity\n'+rows.map(row=>{
+    const name=row.repository.split('/')[1];
+    if(row.unavailable)return '- '+name+' — unavailable ('+clean(row.unavailable)+')';
+    const tip=row.commits[0];
+    const head=tip?tip.sha.slice(0,7)+' '+clean(tip.title):list(row.commits,'commits',()=> '');
+    const merges=list(row.merged,'merges',x=>'#'+x.number);
+    const pulls=list(row.open,'open PRs',x=>'#'+x.number+(x.draft?' draft':'')+' ('+ci(x.checks)+')');
+    const issues=list(row.issues,'issues',x=>'#'+x.number+' '+clean(x.title)+(x.due?' due '+x.due.slice(0,10):''));
+    const docs=row.notes?.unavailable?' · docs unavailable ('+clean(row.notes.unavailable)+')':'';
+    return '- **'+name+'** — '+[head,ci(row.checks),merges,pulls,issues].join(' · ')+docs;
+  }).join('\n');
+}
+module.exports.digest=digest;

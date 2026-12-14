@@ -17,3 +17,13 @@ test('independent failures and paused project exclusion',async()=>{
   assert.equal(xs.length,5);
   assert(xs.every(x=>x.unavailable&&!/CMA/.test(x.repository)));
 });
+test('briefing binds checks to the fetched tip, never to archived handoffs',()=>{
+  const {digest}=require('./live-projects');
+  const s=digest([{repository:'coxdavid9/clear-roots',commits:[{sha:'603e627',title:'Docs'}],
+    checks:[['Static','success']],notes:{excerpt:'pending release 8de6c0f'},merged:[{number:7}],
+    issues:{unavailable:403},open:[{number:8,checks:[]}]}]);
+  assert.match(s,/603e627 Docs · checks Static success/);
+  assert.match(s,/issues unavailable \(403\)/);
+  assert.match(s,/#8 \(no checks returned\)/);
+  assert.doesNotMatch(s,/pending release|8de6c0f/);
+});
