@@ -14,16 +14,29 @@ async function inbox(yahoo){
     if(!Array.isArray(ids))throw Error('No IMAP response');
     if(!ids.length)return [];
     const rows=await client.fetchAll(ids.slice(-25),{envelope:true,bodyStructure:true,flags:true},{uid:true});
+    const parts=new Map();
+    for(const row of rows){
+      const node=part(row.bodyStructure,'text/plain')||part(row.bodyStructure,'text/html');
+      if(!node) continue;
+      const key=node.part||'1';
+      if(!parts.has(key))parts.set(key,[]);
+      parts.get(key).push(row.uid);
+    }
+    const bodies=new Map();
+    for(const [key,uids] of parts){
+      try{
+        const batch=await client.fetchAll(uids,{bodyParts:[{key,start:0,maxLength:8192}]},{uid:true});
+        for(const m of batch)bodies.set(m.uid,m.bodyParts?.get(key));
+      }catch{ /* Subject stays available, excerpt is explicitly missing. */ }
+    }
     const messages=[];
     for(const row of rows.sort((a,b)=>b.uid-a.uid)){
       const meta=yahoo.normalizeMessage(row);
       const node=part(row.bodyStructure,'text/plain')||part(row.bodyStructure,'text/html');
       let excerpt=null;
       if(node){
-        const key=node.part||'1';
         try{
-          const body=await client.fetchOne(row.uid,{bodyParts:[{key,start:0,maxLength:8192}]},{uid:true});
-          excerpt=decodeText(body.bodyParts.get(key),node.encoding).replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,1300)||null;
+          excerpt=decodeText(bodies.get(row.uid),node.encoding).replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,1300)||null;
         }catch{}
       }
       messages.push({...meta,read:row.flags?.has('\\Seen'),excerpt});
@@ -51,7 +64,7 @@ async function personal(context,run,yahoo,calendar){
   const email=Array.isArray(messages)?annotateConversationState(messages,verified?sent:[],{sentVerified:verified})
     .map(({conversationState,repliedAt,subject,date,sender,read,excerpt,uid})=>({uid,subject,date,sender,read,excerpt,repliedAt})):messages;
   return {events,email,sentSample:verified?sent.length:sent,
-    memories:enabled('memory')?context.priorityContext.memories.filter(m=>!excluded.test(m.text)):{unavailable:'disabled'}};
+    memories:enabled('memory')?context.priorityContext.memories.map(m=>({...m,text:m.text.split(/(?<=[.!?])\s+/).filter(t=>!excluded.test(t)).join(' ')})).filter(m=>m.text.trim()):{unavailable:'disabled'}};
 }
-const instructions = 'Daily executive briefing in America/Chicago. Lead with up to three actions ranked by urgency, consequence and evidence. Cite date and source per action. Include concrete decisions, risks and opportunities. No filler. Give seven-day Yahoo appointments including recurring occurrences, times and titles. Review latest 25 inbox messages including read; check requests in excerpts, latest thread and replies in last 50 sent. RepliedAt suggests answered, not resolution. No match alone does not imply action. Distinguish waiting, FYI, completed, reply needed and uncertain. Mention sample counts and missing bodies/sources. Use saved commitments, flag stale data. Exclude job searches, CMA, work Gmail and investments. Never reveal codes or secrets.';
+const instructions = ' Keep the ENTIRE briefing under 350 words, one short line per project, no repeated evidence. Cite saved priorities explicitly. Omit paused topics entirely. A CI failure email is historical only, NEVER rank it unless current live checks on the same SHA confirm failure. Pending is not failure. Do not resurrect old handoffs or release gates from documentation without current corroboration. Do not treat all saved priorities as deadlines. Sent mail was already matched by message ID or participant and subject; repliedAt is evidence of this comparison. Do not say no Sent data when a sample count exists. Emphasize imminent calendar deadlines and actionable correspondence first. Daily executive briefing in America/Chicago. Lead with up to three actions ranked by urgency, consequence and evidence. Cite date and source per action. Include concrete decisions, risks and opportunities. No filler. Give seven-day Yahoo appointments including recurring occurrences, times and titles. Review latest 25 inbox messages including read; check requests in excerpts, latest thread and replies in last 50 sent. RepliedAt suggests answered, not resolution. No match alone does not imply action. Distinguish waiting, FYI, completed, reply needed and uncertain. Mention sample counts and missing bodies/sources. Use saved commitments, flag stale data. Exclude job searches, CMA, work Gmail and investments. Never reveal codes or secrets.';
 module.exports={personal,instructions,inbox};
