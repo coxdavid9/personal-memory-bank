@@ -18,8 +18,8 @@ function classify(m){
   }
 }
 
-function candidate(m){
-  const reason=classify(m);
+function candidate(m,answered=false){
+  const reason=classify(m)||(answered?'Sent match':null);
   if(!reason)return;
   const identity='email:yahoo:'+(m.messageId||m.uid);
   const revision=m.messageId||String(m.uid)+':'+m.date;
@@ -33,17 +33,30 @@ function candidate(m){
 function reconcile(previous,messages,sent,now=Date.now()){
   const byId=new Map(previous.map(row=>[row.id,row]));
   const superseded=new Set();
-  for(const m of messages){
-    const item=candidate(m);
+  for(const m of annotateConversationState(messages,sent||[])){
+    const item=candidate(m,!!m.repliedAt);
     if(item&&!byId.has(item.id))byId.set(item.id,{id:item.id,payload:item,status:'active'});
   }
-  const open=[],waiting=[],hidden=new Set(),changed=[];
+  const open=[],older=[],waiting=[],hidden=new Set(),changed=[];
   for(const row of byId.values()){
     let item=row.payload;
     if(!isVisible(row,new Date(now))){hidden.add(item.uid);continue;}
     const follow=messages.find(m=>Date.parse(m.date)>Date.parse(item.date)&&m.senderAddress&&m.senderAddress===item.senderAddress&&
       ((item.messageId&&m.inReplyTo===item.messageId)||(/^re:/i.test(m.subject)&&normalizeSubject(m.subject)===normalizeSubject(item.subject))));
     if(follow && (candidate(follow)||/resolved|completed|no action (is )?(needed|required)|all set|received your|thanks for (sending|confirming)/i.test(follow.subject+' '+(follow.excerpt||'').slice(0,180))))superseded.add(item.id);
+    if(/^thank you for registering$/i.test(item.subject))superseded.add(item.id);
+    if(/@dotloop\.com$/i.test(item.senderAddress||'')&&/^please review /i.test(item.subject)){
+      const title=item.subject.replace(/^please review /i,'').toLowerCase();
+      const confirmations=messages.filter(x=>/@dotloop\.com$/i.test(x.senderAddress||'')&&
+        Date.parse(x.date)>Date.parse(item.date)&&Date.parse(x.date)-Date.parse(item.date)<48*3600000&&
+        /\byou (?:have )?(?:successfully )?signed\b/i.test(x.subject+' '+(x.excerpt||'').slice(0,300)));
+      const count=Number(title.match(/^(\d+) documents? for /)?.[1]);
+      if(confirmations.some(x=>(x.subject+' '+x.excerpt).toLowerCase().includes(title)))superseded.add(item.id);
+      else if(count&&new Set(confirmations.map(x=>x.subject)).size>=count){
+        older.push({...item,why:'Later signing notices found. Verify document names before closing this request.'});
+        continue;
+      }
+    }
     const match=annotateConversationState([item],sent||[],{sentVerified:!!sent})[0];
     if(match.repliedAt&&!item.repliedAt)item={...item,repliedAt:match.repliedAt};
     if(superseded.has(item.id))item={...item,superseded:true};
@@ -51,9 +64,11 @@ function reconcile(previous,messages,sent,now=Date.now()){
     if(item.superseded){hidden.add(item.uid);continue;}
     if(item.repliedAt){
       waiting.push({...item,score:35,text:'Answered · '+item.subject,why:'Sent match on '+item.repliedAt.slice(0,10)+'. Check for remaining steps before following up.'});
+    }else if(now-Date.parse(item.date)>30*86400000){
+      older.push({...item,why:'Over 30 days old. Verify status before acting.'});
     }else open.push({...item,why:item.why+(!sent?' Sent mail unavailable.':'')});
   }
-  return {open:open.sort((a,b)=>b.score-a.score||Date.parse(b.date)-Date.parse(a.date)),waiting,hidden,changed};
+  return {open:open.sort((a,b)=>b.score-a.score||Date.parse(b.date)-Date.parse(a.date)),older,waiting,hidden,changed};
 }
 
 async function sync(db,messages,sent){
