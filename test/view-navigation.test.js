@@ -8,7 +8,7 @@ test('navigation stays outside the scrollable region',()=>{
 test('Today opens at the top, Chat jumps to newest even after scrolling up',()=>{
  const elements={contentScroller:{scrollTop:350,get scrollHeight(){return elements.todayView.hidden?9000:1500}},
   todayView:{hidden:true},chatView:{style:{}},todayTab:{setAttribute(){}},chatTab:{setAttribute(){}}};
- const ctx={document:{getElementById:id=>elements[id]},attentionLoaded:true,lastTodayCheck:Date.now()};
+ const ctx={loadAttention(){},document:{getElementById:id=>elements[id]},attentionLoaded:true,lastTodayCheck:Date.now()};
  vm.runInNewContext(html.slice(html.indexOf('function showJarvisView'),html.indexOf('function findAttention')),ctx);
  ctx.showJarvisView('today');
  assert.equal(elements.contentScroller.scrollTop,0);
