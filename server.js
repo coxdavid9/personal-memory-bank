@@ -192,6 +192,7 @@ async function initDb() {
   await initMarketSentinelDb(pool);
   await initProactiveDb(pool);
   await initAttentionDb(pool);
+  await pool.query('CREATE TABLE IF NOT EXISTS jarvis_review_slots(slot TEXT PRIMARY KEY,created_at TIMESTAMPTZ DEFAULT NOW())');
   await initOpportunityWatchDb(pool);
 await initMarketLearningDb(pool);
   await initAgentTeamDb(pool);
@@ -387,10 +388,10 @@ async function getAgentContext(db = pool, options = {}) {
     : Promise.resolve(includeGithub ? {...emptyGithub,error:'GitHub not configured'} : emptyGithub);
   const emailPromise = includeRadar && db ? db.query("SELECT key,enabled FROM agent_capabilities WHERE key='email'").then(async ({rows})=>{
     const result=await require('./daily').personal({capabilities:rows},(name,args,execute)=>executeSkill(name,args,{pool:db,execute}),emailClients.yahoo,null,db);
-    return {yahoo:result.followups?.open||[],gmail:[],waiting:result.followups?.waiting||[],
+    return {yahoo:result.followups?.open||[],gmail:[],waiting:result.followups?.waiting||[],older:result.followups?.older||[],
       inboxSample:result.inboxSample,sentSample:result.sentSample,unavailable:result.email?.unavailable};
   }) : Promise.resolve({yahoo:[],gmail:[]});
-  const calendarPromise = includeRadar ? Promise.all([caldav?caldav.listUpcomingEvents({days:2}).catch(()=>[]):Promise.resolve([]),googleOAuth.isConnected()?googleCalendar.listUpcomingEvents({days:2}).catch(()=>[]):Promise.resolve([])]).then(([personal,work])=>({personal,work})) : Promise.resolve({personal:[],work:[]});
+  const calendarPromise = includeRadar ? Promise.all([caldav?caldav.listUpcomingEvents({days:2}).catch(()=>null):Promise.resolve(null),googleOAuth.isConnected()?googleCalendar.listUpcomingEvents({days:2}).catch(()=>[]):Promise.resolve([])]).then(([personal,work])=>({personal:personal||[],work,unavailable:personal===null})) : Promise.resolve({personal:[],work:[]});
   const marketPromise = includeRadar ? getMarketSentinelState(db).catch(()=>({watchlist:[],material:[],investigations:[]})) : Promise.resolve({watchlist:[],material:[],investigations:[]});
   const approvalsPromise = includeRadar && db ? db.query(`SELECT id, created_at AS "createdAt", expires_at AS "expiresAt", skill, args FROM tool_approvals WHERE status='pending' AND expires_at > NOW() ORDER BY created_at ASC LIMIT 10`).then(r=>r.rows).catch(()=>[]) : Promise.resolve([]);
 
@@ -431,6 +432,10 @@ async function getAgentContext(db = pool, options = {}) {
   const currentMemories = enabledKeys.has('memory') ? memories.rows.filter(row => !isStalePortfolioGuidance(row.text)) : [];
   const actionableMemories = currentMemories.filter(row => !row.done && !isDismissedJobText(row.text));
   const baseItems = buildAttentionCandidates({memories:actionableMemories,jobs:jobs.rows,github:githubRadar,email:{},calendar:radarCalendar,market:radarMarket,approvals:radarApprovals});
+  for(const m of actionableMemories){
+    if(m.type==='Follow-up'&&!m.due)
+      baseItems.push({domain:'memory',identity:'memory:'+m.id,revision:m.text+':undated',memoryId:m.id,score:66,text:m.text,why:'Saved follow-up without a deadline.'});
+  }
   const candidates = [...await prepareAttention(db,baseItems),...radarEmail.yahoo].sort((a,b)=>b.score-a.score);
   return {
     memories: currentMemories,
@@ -463,6 +468,7 @@ Identity rules:
 Architecture rules:
 - Freshness rule: memory notes describe what was true when written. Before repeating a note's claim about current conditions (holdings exist, a job is open, an approval is pending), check the live tool or table when one exists. Live state wins on conflict; say which source you trusted. Notes remain authoritative for preferences, history, and standing instructions; only current-state claims defer to live data.
 - Portfolio caution is derived from live context.portfolioState, not from stored caution notes. If context.portfolioState.manualCount > 0, you may mention the manual-data caution after verifying current portfolio data. If it is 0, do not mention fake, stale, or unreliable manual numbers at all.
+- If David explicitly states a personal commitment such as "I promised to call..." or "I need to follow up with...", capture it once via save_memory as Follow-up with the concrete task, no invented deadline. Check existing memories first. Do not infer commitments from quoted examples, emails, documents, questions, hypotheticals or casual ideas. Do not schedule a notification without an explicit reminder request.
 - Memory is personal context, not customer data.
 - ClearCFO project knowledge can live in memory, but customer financial data must remain in ClearCFO's own backend/database and should only be accessed through an explicit, controlled integration.
 - Job search is a live capability. For job-search requests, use the built-in web search tool to find current listings, and use get_job_application_history before evaluating results. Apply David's saved preferences: prioritize Jonesboro, then Memphis; target around $75k; accounting/finance; avoid manufacturing-only roles; exclude jobs already applied to or rejected when the history establishes that. Be transparent when a listing's salary or status is unavailable. Do not claim a listing is new unless current search data supports it. When David explicitly asks to track a job decision, use save_job_application only after the decision has been explicitly confirmed by David.
@@ -1084,7 +1090,8 @@ app.get('/api/files/:id/download', async (req, res) => {
 
 app.get('/api/attention', async (req,res) => {
   if(!pool)return res.status(503).json({error:'Persistent storage is required for interactive priorities.'});
-  try{const context=await getAgentContext(pool,{includeGithub:true});res.json({items:context.priorityContext.candidates.slice(0,3),mail:context.priorityContext.email,checkedAt:new Date().toISOString()});}
+  try{const context=await getAgentContext(pool,{includeGithub:true});const done=await require('./day-review').completed(pool);
+    res.json({review:require('./day-review').review(context,done),items:context.priorityContext.candidates.slice(0,3),mail:context.priorityContext.email,checkedAt:new Date().toISOString()});}
   catch(e){res.status(500).json({error:'Unable to refresh attention items.'});}
 });
 app.get('/api/attention/state', async (req,res) => {
@@ -1232,7 +1239,11 @@ if (require.main === module) {
         try {
           const result = await runProactiveCheck({
             pool,
-            getContext: () => getAgentContext(pool, { includeGithub: true }),
+            getContext: async () => {
+              const context=await getAgentContext(pool, { includeGithub: true });
+              await require('./day-review').publish(pool,context).catch(e=>console.error('Daily review failed:',e.message));
+              return context;
+            },
             notify: sendNotification
           });
           if (result.notify) console.log(`Proactive Jarvis notified: ${result.reason} (${result.signals.length} signal(s))`);
