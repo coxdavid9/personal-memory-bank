@@ -1,0 +1,24 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const Excel=require('exceljs');
+const {PassThrough,Readable}=require('node:stream');
+test('Excel streaming writer and reader retain financial values after dependency upgrades',async()=>{
+  const stream=new PassThrough(),chunks=[];
+  stream.on('data',c=>chunks.push(c));
+  const out=new Excel.stream.xlsx.WorkbookWriter({stream,useSharedStrings:true});
+  const sheet=out.addWorksheet('Check');
+  sheet.addRow(['Balance',0,-52.25,null,42]).commit();
+  await out.commit();
+  const buffer=Buffer.concat(chunks);
+  const normal=new Excel.Workbook();
+  await normal.xlsx.load(buffer);
+  assert.equal(normal.worksheets[0].getCell('C1').value,-52.25);
+  const reader=new Excel.stream.xlsx.WorkbookReader(Readable.from([buffer]));
+  const rows=[];
+  for await(const ws of reader) for await(const row of ws) rows.push(row.values);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0][1],'Balance');
+  assert.equal(rows[0][2],0);
+  assert.equal(rows[0][4],undefined);
+  assert.equal(rows[0][5],42);
+});
