@@ -87,3 +87,11 @@ test('verification lookback includes recently ended events without changing upco
  await client.listUpcomingEvents({days:1,lookbackHours:24});
  assert.ok(Math.abs(starts[0]-starts[1]-24*3600000)<2000);
 });
+
+test('older monthly calendar record yields its upcoming occurrence',async()=>{
+ const {CalDAVClient}=require('../caldav');
+ const ics=['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:water','DTSTART:20260115T160000Z','DTEND:20260115T160500Z','RRULE:FREQ=MONTHLY','SUMMARY:Pay water','END:VEVENT','END:VCALENDAR'].join('\r\n');
+ const client=new CalDAVClient({baseUrl:'https://cal.example.test/',username:'u',password:'p',calendarUrl:'https://cal.example.test/cal/',fetchImpl:async()=>new Response('<multistatus xmlns="DAV:"><response><propstat><prop><calendar-data>'+ics+'</calendar-data></prop></propstat></response></multistatus>',{status:207})});
+ const events=await client.listEvents({start:new Date('2026-12-14T00:00:00Z'),end:new Date('2026-12-21T00:00:00Z')});
+ assert.equal(events.length,1);assert.equal(events[0].start,'2026-12-15T16:00:00Z');assert.equal(events[0].end,'2026-12-15T16:05:00Z');
+});
