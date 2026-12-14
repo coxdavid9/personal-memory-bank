@@ -28,6 +28,7 @@ const DEFAULT_POLICIES = Object.freeze({
   get_workflows: TIERS.SAFE,
   deliver_workflow_message: TIERS.MONITOR,
   github_repo_status: TIERS.SAFE,
+  github_recent_merged_pull_requests: TIERS.SAFE,
   github_open_pull_requests: TIERS.SAFE,
   github_pr_status: TIERS.SAFE,
   github_pull_request: TIERS.SAFE,
@@ -193,5 +194,3 @@ function cryptoRandomId() {
 }
 
 module.exports = { TIERS, DEFAULT_POLICIES, classifySkill, initPolicyDb, loadWhitelist, summarizeArgs, auditToolCall, requestApproval, getApproval, decideApproval, executeSkill };
-
-
