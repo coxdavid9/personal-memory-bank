@@ -42,6 +42,11 @@ const clearCfoApiUrl = process.env.CLEARCFO_API_URL || '';
 const authPassword = process.env.PERSONAL_AGENT_PASSWORD || '';
 const authSecret = process.env.PERSONAL_AGENT_SESSION_SECRET || '';
 const caldav = buildCalDAVClientFromEnv();
+if(caldav) {
+  // One read-only startup probe, independent of AI; never log event content.
+  caldav.listUpcomingEvents({days:7}).then(events=>console.info('Calendar startup diagnostic',{status:'ok',count:events.length})).catch(err=>console.error('Calendar startup diagnostic',{status:'failed',type:err instanceof TypeError?'TypeError':err instanceof RangeError?'RangeError':'Error',httpStatus:Number.isInteger(err.status)?err.status:null}));
+}
+
 const googleOAuth = buildGoogleOAuthFromEnv();
 const emailClients = buildEmailClientsFromEnv(undefined,{googleOAuth:googleOAuth.isConfigured()?googleOAuth:null});
 const googleCalendar = new GoogleCalendarClient({getAccessToken:googleOAuth.isConfigured()?()=>googleOAuth.accessToken():null});
