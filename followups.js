@@ -89,3 +89,11 @@ async function sync(db,messages,sent){
   return result;
 }
 module.exports={classify,candidate,reconcile,sync};
+
+// Build alerts describe a point in time. Their current state belongs to the GitHub report.
+function triageEvidence(mail,request){
+  if(!Array.isArray(mail.email)||/github|workflow|\bci\b|build (?:alert|failure)/i.test(request))return mail;
+  const email=mail.email.filter(m=>!(/github/i.test(m.sender+' '+m.subject)&&/run (?:failed|cancelled|canceled)|workflow run|failed jobs?|\bci\b.*fail|actions\/runs/i.test(m.subject+' '+(m.excerpt||'').slice(0,350))));
+  return {...mail,email,buildAlertsOmitted:mail.email.length-email.length};
+}
+module.exports.triageEvidence=triageEvidence;
