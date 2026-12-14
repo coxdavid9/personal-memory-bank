@@ -508,7 +508,24 @@ async function executeAgentTool(name, args, deps) {
     ]);
     return {ok:true, checkedAt:new Date().toISOString(), yahoo, calendar};
   });
-  if (name === 'get_calendar_events') return run('get_calendar_events', async () => { if (!deps.caldav?.isConfigured() && !deps.googleCalendar?.isConfigured()) return {ok:true,connected:false,message:'calendar not connected',events:[]}; const days=Math.min(14,Math.max(1,Number(args.days)||2)); const [personal,work]=await Promise.all([deps.caldav?.isConfigured()?deps.caldav.listUpcomingEvents({days,lookbackHours:24}):Promise.resolve([]),deps.googleCalendar?.isConfigured()?deps.googleCalendar.listUpcomingEvents({days}):Promise.resolve([])]); return {ok:true,connected:true,days,personalLookbackHours:24,personalCalendarName:deps.caldav?.calendarName||null,personalCalendar:personal,workCalendar:work}; });
+  if (name === 'get_calendar_events') return run('get_calendar_events', async () => {
+    const days=Math.min(14,Math.max(1,Number(args.days)||2));
+    const read=async (client,options,enabled)=>{
+      if(!enabled || !client?.isConfigured()) return {status:'not_connected',events:[]};
+      try { return {status:'ok',events:await client.listUpcomingEvents(options)}; }
+      catch { return {status:'failed',events:[],error:'Calendar retrieval failed; check provider connection.'}; }
+    };
+    const [personal,work]=await Promise.all([
+      read(deps.caldav,{days,lookbackHours:24},true),
+      read(deps.googleCalendar,{days},deps.googleCalendarConnected !== false)
+    ]);
+    const connected=personal.status!=='not_connected'||work.status!=='not_connected';
+    return {ok:personal.status==='ok'||work.status==='ok',connected,days,
+      personalLookbackHours:24,personalCalendarName:deps.caldav?.calendarName||null,
+      personalCalendar:personal.events,workCalendar:work.events,
+      personalStatus:personal.status,workStatus:work.status,
+      personalError:personal.error||null,workError:work.error||null};
+  });
   if (name === 'email_list_unread') return run('email_list_unread', async () => { if (!deps.emailClients?.yahoo?.isConfigured()) return {ok:true,connected:false,message:'personal email not connected',messages:[]}; return {ok:true,connected:true,mailbox:'personal Yahoo',messages:await deps.emailClients.yahoo.listUnread(args.limit)}; });
   if (name === 'email_search') return run('email_search', async () => { if (!deps.emailClients?.yahoo?.isConfigured()) return {ok:true,connected:false,message:'personal email not connected',messages:[]}; return {ok:true,connected:true,mailbox:'personal Yahoo',messages:await deps.emailClients.yahoo.search(args)}; });
   if (name === 'email_read') return run('email_read', async () => { if (!deps.emailClients?.yahoo?.isConfigured()) return {ok:true,connected:false,message:'personal email not connected',messageData:null}; return {ok:true,connected:true,mailbox:'personal Yahoo',message:await deps.emailClients.yahoo.read(args.uid)}; });
