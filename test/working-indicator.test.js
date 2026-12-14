@@ -15,6 +15,7 @@ function setup() {
     message: { value: 'Hello' }
   };
   const context = vm.createContext({
+    showJarvisView(view) { elements.activeView=view; },
     document: { getElementById: id => elements[id] },
     api: route => new Promise((resolve, reject) => requests.push({ route, resolve, reject })),
     renderMessages() {}, clearImage() {}, loadAttentionState: async () => {},
@@ -60,6 +61,7 @@ for (const first of ['chat', 'refresh']) {
   test('overlapping chat and refresh stay working when '+first+' finishes first', async () => {
     const { context, elements, requests } = setup();
     const chat = context.send();
+    assert.equal(elements.activeView, 'chat');
     const refresh = context.loadAttention();
     const jobs = { chat, refresh };
     const finish = name => requests.find(r => r.route === (name === 'chat' ? '/api/agent/chat' : '/api/attention')).resolve(
