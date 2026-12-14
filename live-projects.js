@@ -41,4 +41,4 @@ async function collect(run, token=process.env.GITHUB_TOKEN) {
     } catch {return {repository,unavailable:'request failed'};}
   }));
 }
-module.exports={briefing,report,collect,snapshot};
+module.exports={projects,briefing,report,collect,snapshot};

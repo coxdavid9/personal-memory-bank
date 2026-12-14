@@ -26,7 +26,10 @@ function buildGitHubClientFromEnv(fetchImpl = fetch) {
   const allowedRepos = new Set([repo, ...additionalRepos]);
   if (!token) return null;
 
-  function resolveRepo(requestedRepo = '') {
+  // Extra active repositories are read-only. Mutations retain the explicit environment allowlist.
+  const readRepos = new Set([...allowedRepos, ...require('./live-projects').projects.map(name=>'coxdavid9/'+name)]);
+  const activeRepos = [...readRepos].filter(name=>!name.toLowerCase().endsWith('/cma-agent'));
+  function resolveRepo(requestedRepo = '', permitted = allowedRepos) {
     if (!requestedRepo) return repo;
     const normalized = String(requestedRepo).trim()
       .replace(/^https?:\/\/github\.com\//i, '')
@@ -34,7 +37,7 @@ function buildGitHubClientFromEnv(fetchImpl = fetch) {
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(normalized)) {
       throw new Error('Invalid GitHub repository. Use owner/name.');
     }
-    if (!allowedRepos.has(normalized)) {
+    if (!permitted.has(normalized)) {
       throw new Error(`GitHub repository is not configured: ${normalized}`);
     }
     return normalized;
@@ -51,40 +54,40 @@ function buildGitHubClientFromEnv(fetchImpl = fetch) {
       }
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data?.message || `GitHub API request failed (${response.status}).`);
+    if (!response.ok) throw new Error(`GitHub HTTP ${response.status}: ${data?.message || 'read failed'}`);
     return data;
   }
 
   async function getRepo(requestedRepo) {
-    const targetRepo = resolveRepo(requestedRepo);
+    const targetRepo = resolveRepo(requestedRepo, readRepos);
     return request(`/repos/${targetRepo}`);
   }
   async function listOpenPullRequests(requestedRepo) {
-    const targetRepo = resolveRepo(requestedRepo);
+    const targetRepo = resolveRepo(requestedRepo, readRepos);
     return request(`/repos/${targetRepo}/pulls?state=open&per_page=20`);
   }
   async function listRecentMergedPullRequests(requestedRepo) {
-    const targetRepo = resolveRepo(requestedRepo);
+    const targetRepo = resolveRepo(requestedRepo, readRepos);
     const pulls = await request(`/repos/${targetRepo}/pulls?state=closed&sort=updated&direction=desc&per_page=50`);
     return pulls.filter(pr => pr.merged_at).slice(0, 10);
   }
   async function getPullRequest(number, requestedRepo) {
-    const targetRepo = resolveRepo(requestedRepo);
+    const targetRepo = resolveRepo(requestedRepo, readRepos);
     return request(`/repos/${targetRepo}/pulls/${encodeURIComponent(number)}`);
   }
   async function getPullRequestStatus(number, requestedRepo) {
-    const targetRepo = resolveRepo(requestedRepo);
+    const targetRepo = resolveRepo(requestedRepo, readRepos);
     const pr = await getPullRequest(number, targetRepo);
     const checks = pr.head?.sha ? await request(`/repos/${targetRepo}/commits/${pr.head.sha}/check-runs?per_page=50`) : { check_runs: [] };
     return { number: pr.number, state: pr.state, merged: pr.merged, mergeable: pr.mergeable, mergeCommitSha: pr.merge_commit_sha, headSha: pr.head?.sha || null, checks: (checks.check_runs || []).map(check => ({ name: check.name, status: check.status, conclusion: check.conclusion, htmlUrl: check.html_url })) };
   }
   async function listIssues(state = 'open', requestedRepo) {
-    const targetRepo = resolveRepo(requestedRepo);
+    const targetRepo = resolveRepo(requestedRepo, readRepos);
     return request(`/repos/${targetRepo}/issues?state=${encodeURIComponent(state)}&per_page=30`);
   }
 
   async function listBranchCheckRuns(branch = 'main', requestedRepo) {
-    const targetRepo = resolveRepo(requestedRepo);
+    const targetRepo = resolveRepo(requestedRepo, readRepos);
     const data = await request(`/repos/${targetRepo}/commits/${encodeURIComponent(branch)}/check-runs?per_page=50`);
     return data.check_runs || [];
   }
@@ -99,7 +102,7 @@ function buildGitHubClientFromEnv(fetchImpl = fetch) {
 
   async function getPriorityRadar() {
     if (!token) return { repos: [] };
-    const repositories = [...allowedRepos];
+    const repositories = activeRepos;
     const repoResults = await Promise.all(repositories.map(async repository => {
       try {
         const repoInfo = await getRepo(repository);
@@ -145,8 +148,8 @@ function buildGitHubClientFromEnv(fetchImpl = fetch) {
           failingMainChecks,
           openIssues
         };
-      } catch {
-        return null;
+      } catch (err) {
+        return {repository,error:err.message};
       }
     }));
     return { repos: repoResults.filter(Boolean) };
@@ -155,7 +158,7 @@ function buildGitHubClientFromEnv(fetchImpl = fetch) {
 
   async function getProjectIntelligence() {
     const states = [];
-    for (const repository of allowedRepos) {
+    for (const repository of activeRepos) {
       try {
         const info = await getRepo(repository), defaultBranch = info.default_branch || 'main';
         const [merged, openPrs, issues, checks] = await Promise.all([
@@ -182,7 +185,7 @@ function buildGitHubClientFromEnv(fetchImpl = fetch) {
   }
 
   async function getFile(path, ref = 'main', requestedRepo) {
-    const targetRepo = resolveRepo(requestedRepo);
+    const targetRepo = resolveRepo(requestedRepo, readRepos);
     const data = await request(`/repos/${targetRepo}/contents/${path.replace(/^\/+/, '')}?ref=${encodeURIComponent(ref)}`);
     if (Array.isArray(data)) return { path, ref, entries: data };
     const content = data.content ? Buffer.from(data.content, 'base64').toString('utf8') : '';
@@ -263,7 +266,7 @@ function engineeringToolDefinitions({ render = false } = {}) {
     {
       type: 'function', name: 'github_open_pull_requests',
       description: 'List open pull requests in the configured repository.',
-      strict: true, parameters: { type: 'object', properties: {}, required: [], additionalProperties: false }
+      strict: true, parameters: { type: 'object', properties: { repository: { type: ['string','null'] } }, required: ['repository'], additionalProperties: false }
     },
     {
       type: 'function', name: 'github_pr_status',
@@ -334,6 +337,14 @@ function engineeringToolDefinitions({ render = false } = {}) {
 }
 
 async function executeEngineeringTool(name, args, client) {
+  try {
+    return await readEngineeringTool(name,args,client);
+  } catch (err) {
+    return {ok:false,repository:args.repository||client?.repo,tool:name,error:err.message};
+  }
+}
+
+async function readEngineeringTool(name, args, client) {
   if (!client) return { ok: false, error: 'GitHub integration is not configured.' };
   if (name === 'github_repo_status') return { ok: true, repository: await client.getRepo(args.repository) };
   if (name === 'github_open_pull_requests') return { ok: true, pullRequests: await client.listOpenPullRequests(args.repository) };
@@ -349,4 +360,3 @@ async function executeEngineeringTool(name, args, client) {
 }
 
 module.exports = { buildGitHubClientFromEnv, engineeringToolDefinitions, executeEngineeringTool, parseProjectStatus };
-
