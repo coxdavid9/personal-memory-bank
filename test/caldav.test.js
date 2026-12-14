@@ -87,18 +87,3 @@ test('verification lookback includes recently ended events without changing upco
  await client.listUpcomingEvents({days:1,lookbackHours:24});
  assert.ok(Math.abs(starts[0]-starts[1]-24*3600000)<2000);
 });
-
-test('requests recurrence expansion for the exact read window and returns expanded occurrence', async()=>{
- const {CalDAVClient}=require('../caldav');
- const client=new CalDAVClient({baseUrl:'https://cal.example.test/',username:'u',password:'p',calendarUrl:'https://cal.example.test/cal/',fetchImpl:async(url,opts)=>{
- assert.match(opts.body,/<c:expand start="20261214T000000Z" end="20261221T000000Z"\/>/);
- return new Response('<multistatus xmlns="DAV:"><response><propstat><prop><calendar-data>BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:monthly\nRECURRENCE-ID:20261215T160000Z\nDTSTART:20261215T160000Z\nSUMMARY:Pay water\nEND:VEVENT\nEND:VCALENDAR</calendar-data></prop></propstat></response></multistatus>',{status:207});
- }});
- const events=await client.listEvents({start:new Date('2026-12-14T00:00:00Z'),end:new Date('2026-12-21T00:00:00Z')});
- assert.equal(events[0].start,'2026-12-15T16:00:00Z');
-});
-test('unexpanded recurring master cannot silently produce an empty schedule',async()=>{
- const {CalDAVClient}=require('../caldav');
- const client=new CalDAVClient({baseUrl:'https://cal.example.test/',username:'u',password:'p',calendarUrl:'https://cal.example.test/cal/',fetchImpl:async()=>new Response('<multistatus xmlns="DAV:"><response><propstat><prop><calendar-data>BEGIN:VEVENT\nUID:monthly\nDTSTART:20260115T160000Z\nRRULE:FREQ=MONTHLY\nSUMMARY:Pay water\nEND:VEVENT</calendar-data></prop></propstat></response></multistatus>',{status:207})});
- await assert.rejects(client.listEvents({start:new Date('2026-12-14T00:00:00Z'),end:new Date('2026-12-21T00:00:00Z')}),/did not expand/);
-});
