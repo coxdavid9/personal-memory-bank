@@ -283,7 +283,7 @@ function renderFollowups(){
 }
 function renderAttention(){renderFollowups();const visible=attentionItems.filter(attentionIsVisible);const hidden=attentionItems.filter(x=>!attentionIsVisible(x));document.getElementById('attentionItems').innerHTML=(visible.length?visible.map(attentionCardHtml).join(''):'<p class="muted">No current actions surfaced from the connected sources.</p>')+(hidden.length?'<details><summary>Handled or snoozed ('+hidden.length+')</summary>'+hidden.map(attentionCardHtml).join('')+'</details>':'');}
 async function loadAttentionState(){const data=await api('/api/attention/state');attentionStates=new Map((data.states||[]).map(x=>[x.id,x]));attentionStateChecked=Date.now();renderAttention();renderMessages();}
-async function loadAttention(){if(attentionBusy)return;attentionBusy=true;setWorking();const status=document.getElementById('attentionStatus'),button=document.getElementById('attentionRefresh');button.disabled=true;status.textContent='Checking connected sources…';try{const data=await api('/api/attention');if(data.review)renderDayReview(data.review);followupMail=data.mail||null;attentionItems=data.items||[];await loadAttentionState();attentionLoaded=true;lastTodayCheck=Date.now();status.textContent='Checked '+new Date(data.checkedAt).toLocaleTimeString();}catch(e){status.textContent=e.message;}finally{button.disabled=false;attentionBusy=false;setWorking();}}
+async function loadAttention(){if(attentionBusy)return;attentionBusy=true;setWorking();const status=document.getElementById('attentionStatus'),button=document.getElementById('attentionRefresh');button.disabled=true;document.getElementById('dayReview')?.replaceChildren();status.textContent='Checking connected sources…';try{const data=await api('/api/attention');if(data.review)renderDayReview(data.review);followupMail=data.mail||null;attentionItems=data.items||[];await loadAttentionState();attentionLoaded=true;lastTodayCheck=Date.now();status.textContent='Checked '+new Date(data.checkedAt).toLocaleTimeString();}catch(e){status.textContent=e.message;}finally{button.disabled=false;attentionBusy=false;setWorking();}}
 function showJarvisView(view){
  const today=view==='today';
  const scroller=document.getElementById('contentScroller');
@@ -292,7 +292,7 @@ function showJarvisView(view){
  document.getElementById('todayTab').setAttribute('aria-pressed',String(today));
  document.getElementById('chatTab').setAttribute('aria-pressed',String(!today));
  scroller.scrollTop=today?0:scroller.scrollHeight;
- if(today&&(!attentionLoaded||Date.now()-lastTodayCheck>900000))loadAttention();
+ if(today)loadAttention();
 }
 function findAttention(id){return attentionItems.find(x=>x.id===id)||followupMail?.yahoo.find(x=>x.id===id)||followupMail?.older.find(x=>x.id===id)||followupMail?.waiting.find(x=>x.id===id)||messages.flatMap(m=>m.actions||[]).find(x=>x.type==='attention.item'&&x.id===id);}
 function openAttention(id){const item=findAttention(id);if(!item)return;showJarvisView('chat');document.getElementById('message').value=item.domain==='email'?`Read my ${item.source==='yahoo'?'Yahoo':'work Gmail'} email with message id ${item.uid}. Tell me what it asks and whether it still needs a response.`:`Help me with this action: ${item.text}. Verify the current source before proposing changes.`;send();}
