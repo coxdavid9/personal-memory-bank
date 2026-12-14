@@ -108,3 +108,21 @@ test('published iCalendar package exposes a working parser and recurrence API',(
  const it=ev.iterator();
  assert.equal(it.next().toString(),'2026-01-15T16:00:00Z');
 });
+
+test('Yahoo CDATA-wrapped recurring and one-time events both remain readable',async()=>{
+ const assert=require('node:assert/strict');
+ const {CalDAVClient}=require('../caldav');
+ const ics=['BEGIN:VCALENDAR','VERSION:2.0',
+  'BEGIN:VEVENT','UID:water-monthly','DTSTART:20260115T160000Z','DTEND:20260115T160500Z',
+  'RRULE:FREQ=MONTHLY','SUMMARY:Monthly utility bill','END:VEVENT',
+  'BEGIN:VEVENT','UID:single','DTSTART:20261218T140000Z','DTEND:20261218T143000Z',
+  'SUMMARY:One-time appointment','END:VEVENT','END:VCALENDAR'].join('\r\n');
+ const xml='<multistatus xmlns="DAV:"><response><propstat><prop><calendar-data><![CDATA['+ics+']]></calendar-data></prop></propstat></response></multistatus>';
+ const client=new CalDAVClient({baseUrl:'https://cal.example.test/',username:'u',password:'p',
+  calendarUrl:'https://cal.example.test/cal/',fetchImpl:async()=>new Response(xml,{status:207})});
+ const events=await client.listEvents({start:new Date('2026-12-14T00:00:00Z'),end:new Date('2026-12-21T00:00:00Z')});
+ assert.deepEqual(events.map(e=>[e.title,e.start]),[
+  ['Monthly utility bill','2026-12-15T16:00:00Z'],
+  ['One-time appointment','2026-12-18T14:00:00Z']
+ ]);
+});
