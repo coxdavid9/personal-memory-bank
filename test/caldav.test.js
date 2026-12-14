@@ -95,3 +95,16 @@ test('older monthly calendar record yields its upcoming occurrence',async()=>{
  const events=await client.listEvents({start:new Date('2026-12-14T00:00:00Z'),end:new Date('2026-12-21T00:00:00Z')});
  assert.equal(events.length,1);assert.equal(events[0].start,'2026-12-15T16:00:00Z');assert.equal(events[0].end,'2026-12-15T16:05:00Z');
 });
+
+test('published iCalendar package exposes a working parser and recurrence API',()=>{
+ const assert=require('node:assert/strict');
+ const imported=require('ical.js');
+ const ICAL=imported.ICAL||imported.default||imported;
+ assert.equal(typeof ICAL.parse,'function','ical.js export keys: '+Object.keys(imported).join(','));
+ assert.equal(typeof ICAL.Component,'function');
+ assert.equal(typeof ICAL.Event,'function');
+ const doc=['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:one','DTSTART:20260115T160000Z','DTEND:20260115T160500Z','RRULE:FREQ=MONTHLY','SUMMARY:Test','END:VEVENT','END:VCALENDAR'].join('\r\n');
+ const ev=new ICAL.Event(new ICAL.Component(ICAL.parse(doc)).getFirstSubcomponent('vevent'));
+ const it=ev.iterator();
+ assert.equal(it.next().toString(),'2026-01-15T16:00:00Z');
+});
