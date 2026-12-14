@@ -1168,6 +1168,24 @@ app.get('/api/projects', async (req, res) => {
   catch (err) { res.status(500).json({ error: 'Unable to load projects.' }); }
 });
 
+// User-initiated, authenticated read only. Never include connection or mail credentials.
+app.get('/api/recovery',async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  if(!pool||!authSecret||!authPassword||!isAuthenticated(req)||req.get('X-Jarvis-Recovery')!=='local')
+    return res.sendStatus(403);
+  try{
+    const result=await executeSkill('get_personal_context',{purpose:'local recovery'}, {pool,execute:async()=>{
+      const {rows}=await pool.query(`SELECT now() AS created,
+        COALESCE((SELECT json_agg(m) FROM (SELECT id,text,created_at,type,done,priority,due_at FROM memories) m),'[]') AS memories,
+        COALESCE((SELECT json_agg(p) FROM (SELECT id,name,status,description FROM agent_projects) p),'[]') AS projects,
+        COALESCE((SELECT json_agg(f) FROM (SELECT id,status,snoozed_until,updated_at,payload->>'text' AS task,
+        payload->>'repliedAt' AS replied_at,payload->>'date' AS received FROM attention_items WHERE payload->>'tracked'='true') f),'[]') AS followups`);
+      return {format:1,...rows[0]};
+    }});
+    if(result?.format!==1)return res.sendStatus(403);
+    res.json(result);
+  }catch{res.sendStatus(503);}
+});
 app.get('/api/memories', async (req, res) => {
   if (!pool) return res.json({ persistentStorage: false, memories: [] });
   try { const { rows } = await pool.query(`SELECT id, created_at AS created, text, type, due_at AS due, priority, done, reminder_email_id FROM memories ORDER BY done ASC, due ASC NULLS LAST, created_at DESC`); res.json({ persistentStorage: true, memories: rows }); }
