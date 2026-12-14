@@ -4,7 +4,7 @@ function intent(text){
     const days=Number(text.match(/(\d+)\s*days?/i)?.[1]);
     if(days>=1&&days<=60)return {days};
   }
-  if(/\b(?:yahoo|personal)\b/i.test(text)&&/e?mail|inbox/i.test(text)&&/reply|replies|respond|action|answered|outstanding/i.test(text)&&!/calendar|send a|write a/i.test(text))return {mail:true};
+  if(/\b(?:e?mails?|inbox|mailbox)\b/i.test(text)&&/reply|replies|respond|action|answered|outstanding|follow.up|forgot|need my attention|waiting on/i.test(text)&&!/calendar|send a|write a|message id|\buid\b/i.test(text))return {mail:true};
 }
 async function schedule(client,days,run){
   if(!client)return 'Yahoo Calendar is disconnected.';

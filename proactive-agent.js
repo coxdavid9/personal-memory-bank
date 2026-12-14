@@ -48,7 +48,7 @@ async function runProactiveCheck({pool,getContext,notify,now=new Date()}){
   const signals=collectProactiveSignals(context,now);
   if(!signals.length)return {notify:false,reason:'no_material_change',signals:[]};
   const key=signalKey(signals);
-  const prior=await pool.query('SELECT attention_key,notification_sent FROM proactive_attention_runs ORDER BY checked_at DESC LIMIT 1');
+  const prior=await pool.query('SELECT attention_key,notification_sent FROM proactive_attention_runs WHERE notification_sent=TRUE ORDER BY checked_at DESC LIMIT 1');
   if(prior.rows[0]?.attention_key===key && prior.rows[0]?.notification_sent){
     await pool.query('INSERT INTO proactive_attention_runs(attention_key,notification_sent) VALUES($1,FALSE)',[key]);
     return {notify:false,reason:'already_notified',signals};
@@ -59,4 +59,3 @@ async function runProactiveCheck({pool,getContext,notify,now=new Date()}){
   return {notify:true,reason:'new_material_attention',signals};
 }
 module.exports={initProactiveDb,collectProactiveSignals,runProactiveCheck,signalKey};
-

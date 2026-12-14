@@ -385,7 +385,11 @@ async function getAgentContext(db = pool, options = {}) {
         return {...radar,items:buildGitHubPriorityItems(radar),projects:p.status==='fulfilled'?p.value:[{error:'Project information unavailable'}]};
       })
     : Promise.resolve(includeGithub ? {...emptyGithub,error:'GitHub not configured'} : emptyGithub);
-  const emailPromise = includeRadar ? Promise.all([emailClients.yahoo.isConfigured()?emailClients.yahoo.search({limit:25}).catch(()=>[]):Promise.resolve([]),emailClients.gmail.isConfigured()?emailClients.gmail.search({limit:25}).catch(()=>[]):Promise.resolve([]),emailClients.yahoo.isConfigured()?emailClients.yahoo.listSent(50).catch(()=>null):Promise.resolve([]),emailClients.gmail.isConfigured()?emailClients.gmail.listSent(50).catch(()=>null):Promise.resolve([])]).then(([yahoo,gmail,yahooSent,gmailSent])=>{const cutoff=Date.now()-(36*60*60*1000);const recent=(items,sent)=>annotateConversationState(items.filter(m=>!m.date||new Date(m.date).getTime()>=cutoff).filter(isActionableEmail),sent||[],{sentVerified:sent!==null}).slice(0,8);return {yahoo:recent(yahoo,yahooSent),gmail:recent(gmail,gmailSent)};}) : Promise.resolve({yahoo:[],gmail:[]});
+  const emailPromise = includeRadar && db ? db.query("SELECT key,enabled FROM agent_capabilities WHERE key='email'").then(async ({rows})=>{
+    const result=await require('./daily').personal({capabilities:rows},(name,args,execute)=>executeSkill(name,args,{pool:db,execute}),emailClients.yahoo,null,db);
+    return {yahoo:result.followups?.open||[],gmail:[],waiting:result.followups?.waiting||[],
+      inboxSample:result.inboxSample,sentSample:result.sentSample,unavailable:result.email?.unavailable};
+  }) : Promise.resolve({yahoo:[],gmail:[]});
   const calendarPromise = includeRadar ? Promise.all([caldav?caldav.listUpcomingEvents({days:2}).catch(()=>[]):Promise.resolve([]),googleOAuth.isConnected()?googleCalendar.listUpcomingEvents({days:2}).catch(()=>[]):Promise.resolve([])]).then(([personal,work])=>({personal,work})) : Promise.resolve({personal:[],work:[]});
   const marketPromise = includeRadar ? getMarketSentinelState(db).catch(()=>({watchlist:[],material:[],investigations:[]})) : Promise.resolve({watchlist:[],material:[],investigations:[]});
   const approvalsPromise = includeRadar && db ? db.query(`SELECT id, created_at AS "createdAt", expires_at AS "expiresAt", skill, args FROM tool_approvals WHERE status='pending' AND expires_at > NOW() ORDER BY created_at ASC LIMIT 10`).then(r=>r.rows).catch(()=>[]) : Promise.resolve([]);
@@ -426,13 +430,15 @@ async function getAgentContext(db = pool, options = {}) {
   const enabledKeys = new Set(capabilities.rows.filter(row => row.enabled).map(row => row.key));
   const currentMemories = enabledKeys.has('memory') ? memories.rows.filter(row => !isStalePortfolioGuidance(row.text)) : [];
   const actionableMemories = currentMemories.filter(row => !row.done && !isDismissedJobText(row.text));
+  const baseItems = buildAttentionCandidates({memories:actionableMemories,jobs:jobs.rows,github:githubRadar,email:{},calendar:radarCalendar,market:radarMarket,approvals:radarApprovals});
+  const candidates = [...await prepareAttention(db,baseItems),...radarEmail.yahoo].sort((a,b)=>b.score-a.score);
   return {
     memories: currentMemories,
     projects: projects.rows,
     capabilities: capabilities.rows,
     portfolioState,
     portfolioGuidance: portfolioState.guidance,
-    priorityContext: { memories: actionableMemories, jobs: jobs.rows, github: githubRadar, email: radarEmail, calendar: radarCalendar, market: radarMarket, approvals: radarApprovals, candidates: await prepareAttention(db, buildAttentionCandidates({memories:actionableMemories,jobs:jobs.rows,github:githubRadar,email:radarEmail,calendar:radarCalendar,market:radarMarket,approvals:radarApprovals})) }
+    priorityContext: { memories: actionableMemories, jobs: jobs.rows, github: githubRadar, email: radarEmail, calendar: radarCalendar, market: radarMarket, approvals: radarApprovals, candidates }
   };
 }
 
@@ -682,8 +688,11 @@ async function runAgent(message, imageDataUrl = null, fileIds = []) {
     const enabled=context.capabilities.some(c=>c.key==='calendar'&&c.enabled);
     return {actions,text:await reads.schedule(enabled?caldav:null,direct.days,runRead)};
   }
-  const [evidence,personal] = await Promise.all([evidencePromise,brief || direct?.mail ? daily.personal(context,runRead,emailClients.yahoo,brief?caldav:null) : undefined]);
+  const [evidence,personal] = await Promise.all([evidencePromise,brief || direct?.mail ? daily.personal(context,runRead,emailClients.yahoo,brief?caldav:null,pool) : undefined]);
   if(direct?.mail){delete personal.memories;delete personal.events;}
+  if(personal?.followups){
+    for(const item of personal.followups.open.slice(0,3))actions.push({type:'attention.item',...item});
+  }
   if(!reporting&&!delegation&&isWorkPriorityQuestion(message)&&!imageDataUrl&&!fileIds.length){
     const items=context.priorityContext.candidates.slice(0,3);
     return {text:items.length?'Here are your next actions. Open a card, mark it handled, or snooze it.':'No current actions surfaced from the connected sources.',actions:items.map(item=>({type:'attention.item',...item}))};
@@ -1075,7 +1084,7 @@ app.get('/api/files/:id/download', async (req, res) => {
 
 app.get('/api/attention', async (req,res) => {
   if(!pool)return res.status(503).json({error:'Persistent storage is required for interactive priorities.'});
-  try{const context=await getAgentContext(pool,{includeGithub:true});res.json({items:context.priorityContext.candidates.slice(0,3),checkedAt:new Date().toISOString()});}
+  try{const context=await getAgentContext(pool,{includeGithub:true});res.json({items:context.priorityContext.candidates.slice(0,3),mail:context.priorityContext.email,checkedAt:new Date().toISOString()});}
   catch(e){res.status(500).json({error:'Unable to refresh attention items.'});}
 });
 app.get('/api/attention/state', async (req,res) => {
