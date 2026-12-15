@@ -130,6 +130,7 @@ main#contentScroller{flex:1 1 auto;min-height:0;width:100%;overflow-x:hidden;ove
     <div class="drawer-head"><div><h2 id="drawerTitle">Jarvis</h2><div id="drawerSubtitle" class="muted">Choose where you want to go.</div></div><button class="btn secondary" onclick="toggleDrawer(false)">Close</button></div>
     <div id="drawerHome" class="nav-grid">
       <button class="nav-card market-nav" onclick="openSection('market')"><strong>Market</strong><span>Learn, research stocks, and review opportunities.</span></button>
+      <button class="nav-card" onclick="openSection('inquiries')"><strong>Clear Roots inquiries</strong><span>Review messages and track follow-ups.</span></button>
       <button class="nav-card" onclick="openSection('projects')"><strong>Projects</strong><span>Businesses, licensing and active projects.</span></button>
       <button class="nav-card" onclick="openSection('connections')"><strong>Connections</strong><span>Email, calendars, and connected services.</span></button>
       <button class="nav-card" onclick="openSection('memory')"><strong>Memory</strong><span>Review what Jarvis is keeping available.</span></button>
@@ -147,6 +148,13 @@ main#contentScroller{flex:1 1 auto;min-height:0;width:100%;overflow-x:hidden;ove
         <button class="prompt-card" onclick="marketPrompt('Give me 4 useful MARKET OR INVESTING questions I could ask next. Use my current Market Sentinel, Opportunity Watch, and portfolio state. Do not include jobs, career, ClearCFO, email, calendar, or unrelated projects. Do not suggest questions that require data I do not currently have. If my portfolio has no holdings, do not suggest portfolio performance or allocation questions. If Opportunity Watch is empty, suggest how to begin using it. Keep the questions focused on learning the stock market and researching investments.')"><strong>What should I ask?</strong><span>Get ideas when you don't know where to start.</span></button>
       </div>
       <div class="drawer-section"><h3>Learning</h3><section class="card"><div id="marketLearning" class="muted">No lessons recorded yet.</div></section></div><div class="drawer-section market-portfolio"><h3>Portfolio</h3><section class="card"><div id="portfolio" class="muted">Loading...</div></section></div>
+    </div>
+    <div id="sectionInquiries" class="drawer-view hidden">
+      <button class="back-link" onclick="openSection('home')">← Back</button>
+      <button class="btn secondary" id="clearRootsQueueRefresh">Refresh inquiries</button>
+      <p id="clearRootsQueueStatus" role="status"></p>
+      <div id="clearRootsQueue"></div>
+      <button class="btn secondary" id="clearRootsQueueNext" hidden>Load older inquiries</button>
     </div>
     <div id="sectionProjects" class="drawer-view hidden"><button class="back-link" onclick="openSection('home')">← Back</button><div class="drawer-section"><h3>Projects</h3><section class="card"><div id="projects" class="muted">Loading...</div></section></div></div>
     <div id="sectionConnections" class="drawer-view hidden"><button class="back-link" onclick="openSection('home')">← Back</button><div class="drawer-section"><h3>Connections</h3><section class="card"><div id="gmailConnection" class="muted">Checking connections…</div></section></div></div>
@@ -432,7 +440,7 @@ async function send(){if(sendInFlight)return;const input=document.getElementById
 function quick(text){document.getElementById('message').value=text;send()}
 async function loadMarketLearning(){const el=document.getElementById('marketLearning');if(!el)return;try{const d=await api('/api/market-learning');const topics=d.topics||[];el.innerHTML=topics.length?'<div class="learning-list">'+topics.slice(0,6).map(x=>'<div class="learning-item">'+esc(x.topic)+' · '+esc(new Date(x.learned_at).toLocaleDateString())+'</div>').join('')+'</div>':'No lessons recorded yet.'}catch(e){el.textContent='Learning history unavailable.'}}
 async function teachMarket(){let topics=[];try{const d=await api('/api/market-learning');topics=(d.topics||[]).map(x=>x.topic).slice(0,12)}catch(e){}const prior=topics.length?'Topics I have already covered: '+topics.join('; ')+'. ':'I have not recorded any market lessons yet. ';marketPrompt(prior+'Teach me one stock-market concept that is useful for me to understand next. Build on prior topics when appropriate, avoid simply repeating them, use a practical example, and keep it beginner friendly. End with one short line beginning exactly "Lesson topic:" followed by the concept you taught.')}
-function openSection(name='home'){const map={market:['Market','Learn, research, and understand your investments.'],projects:['Projects','Your active work.'],connections:['Connections','Services Jarvis can read or use.'],memory:['Memory','Information available to Jarvis.'],settings:['Settings','Capabilities and controls.'],home:['Jarvis','Choose where you want to go.']};document.getElementById('drawerHome').style.display=name==='home'?'grid':'none';document.querySelectorAll('.drawer-view').forEach(el=>el.classList.add('hidden'));if(name!=='home'){const el=document.getElementById('section'+name.charAt(0).toUpperCase()+name.slice(1));if(el)el.classList.remove('hidden');if(name==='market')loadMarketLearning().catch(()=>{})}const meta=map[name]||map.home;document.getElementById('drawerTitle').textContent=meta[0];document.getElementById('drawerSubtitle').textContent=meta[1];}
+function openSection(name='home'){const map={inquiries:['Clear Roots inquiries','Review inquiries and save follow-up dates.'],market:['Market','Learn, research, and understand your investments.'],projects:['Projects','Your active work.'],connections:['Connections','Services Jarvis can read or use.'],memory:['Memory','Information available to Jarvis.'],settings:['Settings','Capabilities and controls.'],home:['Jarvis','Choose where you want to go.']};document.getElementById('drawerHome').style.display=name==='home'?'grid':'none';document.querySelectorAll('.drawer-view').forEach(el=>el.classList.add('hidden'));if(name!=='home'){const el=document.getElementById('section'+name.charAt(0).toUpperCase()+name.slice(1));if(el)el.classList.remove('hidden');if(name==='inquiries')window.loadClearRootsQueue?.();if(name==='market')loadMarketLearning().catch(()=>{})}const meta=map[name]||map.home;document.getElementById('drawerTitle').textContent=meta[0];document.getElementById('drawerSubtitle').textContent=meta[1];}
 function marketPrompt(text){pendingChatScope='market';toggleDrawer(false);document.getElementById('message').value=text;send()}
 function toggleDrawer(open){document.getElementById('drawer').classList.toggle('hidden',!open);if(open)openSection('home')}
 
@@ -461,4 +469,4 @@ load();
 chatSyncTimer=setInterval(syncChat,3000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
-<script src="/recovery.js"></script><script src="/push-ui.js"></script><script src="/excel-ui.js"></script><script src="/layout-debug.js"></script></body></html>
+<script src="/clear-roots-queue.js"></script><script src="/recovery.js"></script><script src="/push-ui.js"></script><script src="/excel-ui.js"></script><script src="/layout-debug.js"></script></body></html>
