@@ -1109,6 +1109,9 @@ app.get('/api/files/:id/download', async (req, res) => {
   } catch(err) { console.error('Excel download failed:',err); res.status(500).json({error:'Unable to download the workbook.'}); }
 });
 
+// Inquiry statuses live with Clear Roots submissions and do not replace memory notes.
+require('./clear-roots-queue').registerQueue(app, { isAuthenticated, pool, executeSkill });
+
 app.get('/api/attention', async (req,res) => {
   if(!pool)return res.status(503).json({error:'Persistent storage is required for interactive priorities.'});
   try{const context=await getAgentContext(pool,{includeGithub:true});const done=await require('./day-review').completed(pool);

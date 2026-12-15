@@ -3,6 +3,8 @@ const TIERS = Object.freeze({ SAFE: 'safe', MONITOR: 'monitor', ASK: 'ask', BLOC
 const DEFAULT_POLICIES = Object.freeze({
   save_memory: TIERS.MONITOR,
   attention_decision: TIERS.MONITOR,
+  clear_roots_queue_read: TIERS.SAFE,
+  clear_roots_queue_update: TIERS.MONITOR,
   get_personal_context: TIERS.SAFE,
   get_portfolio_summary: TIERS.SAFE,
   record_holding: TIERS.MONITOR,
