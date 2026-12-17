@@ -100,16 +100,24 @@ function oauthCipherKey(){return crypto.createHash('sha256').update(authSecret).
 function encryptSecret(value){const iv=crypto.randomBytes(12);const cipher=crypto.createCipheriv('aes-256-gcm',oauthCipherKey(),iv);const body=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return [iv,cipher.getAuthTag(),body].map(x=>x.toString('base64url')).join('.');}
 function decryptSecret(value){const [iv,tag,body]=String(value).split('.').map(x=>Buffer.from(x,'base64url'));const d=crypto.createDecipheriv('aes-256-gcm',oauthCipherKey(),iv);d.setAuthTag(tag);return Buffer.concat([d.update(body),d.final()]).toString('utf8');}
 const jarvisPush=new JarvisPush({pool,encrypt:encryptSecret,decrypt:decryptSecret});
-async function sharedChat(message){
+async function sharedChat(message,task=false){
   const result=await runAgent(message,null,[]);
   const reply=!require('./live-projects').report(message) && isWorkPriorityQuestion(message)
     ? enforceAttentionLimit(result.text,3) : result.text;
   await pool.query("INSERT INTO agent_messages(role,content,actions) VALUES('user',$1,'[]'),('assistant',$2,$3)",
     [message,reply,JSON.stringify(result.actions||[])]);
+  if(task && result.actions?.some(a=>a.type==='tool.approval'))return {waiting:true,text:reply};
   return reply;
 }
+async function notifyAttention(message){
+  if(telegram?.enabled()){
+    try{return await telegram.send('Jarvis found a new priority. Open Today for details.');}
+    catch{console.warn('Telegram priority alert unavailable');}
+  }
+  return sendNotification(message);
+}
 const telegram=require('./telegram').createTelegram({pool,appUrl,chat:sharedChat,queue:message=>jobs.add('agent',message)});
-const jobs=require('./jobs').createJobs({pool,run:sharedChat,notify:telegram});
+const jobs=require('./jobs').createJobs({pool,run:message=>sharedChat(message,true),notify:telegram});
 async function scheduleReminderPush(memory) {
   if (!memory.due || memory.done || new Date(memory.due)<=new Date()) return false;
   try {
@@ -769,7 +777,7 @@ async function runAgent(message, imageDataUrl = null, fileIds = []) {
   ];
 
   const job = inferJob(message, excelFiles.length > 0, recent);
-  const tools = reporting ? [] : buildAgentTools({ job, enabledCapabilities: context.capabilities });
+  const tools = reporting || message===require("./jobs").brief ? [] : buildAgentTools({ job, enabledCapabilities: context.capabilities });
   const mustDelegate = delegation && /engineering|business (?:ops|operations)/i.test(message) && tools.some(t=>t.name==='delegate_to_team');
   let responseInput = input;
 
@@ -793,6 +801,7 @@ async function runAgent(message, imageDataUrl = null, fileIds = []) {
       return { text:brief ? text+'\n\n'+live.digest(evidence) : text, actions };
     }
     responseInput = [...responseInput, ...(data.output || [])];
+    if(message===require('./jobs').brief) throw Error('Briefing must be read only');
     for (const call of toolCalls) {
       let args = {};
       try { args = JSON.parse(call.arguments || '{}'); } catch {}
@@ -1297,7 +1306,7 @@ if (require.main === module) {
               await require('./day-review').publish(pool,context).catch(e=>console.error('Daily review failed:',e.message));
               return context;
             },
-            notify: sendNotification
+            notify: notifyAttention
           });
           if (result.notify) console.log(`Proactive Jarvis notified: ${result.reason} (${result.signals.length} signal(s))`);
         } catch (err) { console.error('Proactive Jarvis tick failed:', err.message); }

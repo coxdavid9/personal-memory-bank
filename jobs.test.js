@@ -30,3 +30,15 @@ test('Postgres queue claims, records, notifies once, and expires interrupted wor
  await jobs.tick();
  assert.equal((await pool.query("SELECT status FROM jarvis_jobs WHERE kind='desktop'")).rows[0].status,'failed');
 });
+test('OpenUltron gate rejects unavailable and ambiguous scores',()=>{
+ const r=require('node:child_process').spawnSync('python3',['-B','-c',`
+from desktop.voice_gate import permitted
+class Voice:
+    THRESHOLD=.7
+    def score(self, sample): return sample
+for value in (None, .69, float('nan')):
+    assert not permitted(value,Voice())
+assert permitted(.8,Voice())
+`]);
+ assert.equal(r.status,0,String(r.stderr));
+});

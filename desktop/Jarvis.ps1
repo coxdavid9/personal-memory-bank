@@ -1,5 +1,5 @@
 # Windows PowerShell 5.1. Dedicated foreground session. No inbound network listener.
-param([switch]$Voice,[switch]$Offline,[string]$LocalModel='',[switch]$Remote)
+param([switch]$Voice,[switch]$VoiceId,[switch]$Offline,[string]$LocalModel='',[switch]$Remote)
 $ErrorActionPreference='Stop'
 $root='https://personal-memory-bank.onrender.com'
 $session=New-Object Microsoft.PowerShell.Commands.WebRequestSession
@@ -27,6 +27,7 @@ if(!$Offline){
   try { $null=Invoke-JarvisPost '/api/auth/login' @{password=$credential.GetNetworkCredential().Password} }
   finally { $secure.Dispose(); Remove-Variable credential }
 }
+if($VoiceId){$Voice=$true}
 if($Voice){
   Add-Type -AssemblyName System.Speech
   $speaker=New-Object System.Speech.Synthesis.SpeechSynthesizer
@@ -54,6 +55,16 @@ try {
    $heard=$listener.Recognize([TimeSpan]::FromSeconds(2))
    if(!$heard -or $heard.Confidence -lt 0.65 -or $heard.Text -notmatch '^Jarvis[ ,]+(.+)'){continue}
    $question=$Matches[1].Trim()
+   if($VoiceId){
+    $audio=$heard.Audio
+    if(!$audio -or $audio.Format.ChannelCount -ne 1 -or $audio.Format.BitsPerSample -ne 16){continue}
+    $buf=New-Object System.IO.MemoryStream
+    try {
+     $audio.WriteToAudioStream($buf)
+     [Convert]::ToBase64String($buf.ToArray()) | python "$PSScriptRoot\voice_gate.py" $audio.Format.SamplesPerSecond
+     if($LASTEXITCODE -ne 0){continue}
+    } finally {$buf.Dispose()}
+   }
   }else{
    if(![Console]::KeyAvailable){Start-Sleep -Milliseconds 150;continue}
    $key=[Console]::ReadKey($true)

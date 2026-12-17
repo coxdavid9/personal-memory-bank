@@ -53,7 +53,7 @@ function createJobs({pool,run,notify}){
       if(job){
         try{
           const result=await run(job.prompt);
-          await finish(job.id,'completed',result,'agent');
+          await finish(job.id,result?.waiting?'approval requested':'completed',result?.waiting?result.text:result,'agent');
         }catch{await finish(job.id,'failed','Check chat and approvals before retrying.','agent');}
       }
       if(notify?.enabled()){
@@ -61,7 +61,7 @@ function createJobs({pool,run,notify}){
           WHERE id=(SELECT id FROM jarvis_jobs WHERE finished>now()-interval '24 hours' AND NOT notified
           AND (retry IS NULL OR retry<now()) AND attempts<5 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,status,daily`);
         if(n){
-          await notify.send((n.daily?'Morning briefing':'Task #'+n.id)+' · '+n.status+'. Open Jarvis → Tasks for details.');
+          await notify.send((n.daily?'Morning briefing':'Task #'+n.id)+' · '+n.status+(n.status==='approval requested'?'. Review in Jarvis Chat.':'. Open Jarvis → Tasks for details.'));
           await pool.query('UPDATE jarvis_jobs SET notified=true WHERE id=$1',[n.id]);
         }
       }
@@ -102,4 +102,4 @@ function createJobs({pool,run,notify}){
   }
   return {init,add,tick,mount,claim,finish};
 }
-module.exports={createJobs,routeAI};
+module.exports={createJobs,routeAI,brief};
