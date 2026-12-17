@@ -100,14 +100,16 @@ function oauthCipherKey(){return crypto.createHash('sha256').update(authSecret).
 function encryptSecret(value){const iv=crypto.randomBytes(12);const cipher=crypto.createCipheriv('aes-256-gcm',oauthCipherKey(),iv);const body=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return [iv,cipher.getAuthTag(),body].map(x=>x.toString('base64url')).join('.');}
 function decryptSecret(value){const [iv,tag,body]=String(value).split('.').map(x=>Buffer.from(x,'base64url'));const d=crypto.createDecipheriv('aes-256-gcm',oauthCipherKey(),iv);d.setAuthTag(tag);return Buffer.concat([d.update(body),d.final()]).toString('utf8');}
 const jarvisPush=new JarvisPush({pool,encrypt:encryptSecret,decrypt:decryptSecret});
-const telegram=require('./telegram').createTelegram({pool, appUrl, chat:async message=>{
+async function sharedChat(message){
   const result=await runAgent(message,null,[]);
   const reply=!require('./live-projects').report(message) && isWorkPriorityQuestion(message)
     ? enforceAttentionLimit(result.text,3) : result.text;
   await pool.query("INSERT INTO agent_messages(role,content,actions) VALUES('user',$1,'[]'),('assistant',$2,$3)",
     [message,reply,JSON.stringify(result.actions||[])]);
   return reply;
-}});
+}
+const telegram=require('./telegram').createTelegram({pool,appUrl,chat:sharedChat,queue:message=>jobs.add('agent',message)});
+const jobs=require('./jobs').createJobs({pool,run:sharedChat,notify:telegram});
 async function scheduleReminderPush(memory) {
   if (!memory.due || memory.done || new Date(memory.due)<=new Date()) return false;
   try {
@@ -123,6 +125,7 @@ app.use(express.json({ limit: '5mb', verify: (req, res, buf) => { req.rawBody = 
 app.use(express.urlencoded({ extended: false }));
 if(telegram) app.post('/api/telegram/incoming',telegram.incoming);
 app.use(requireAuth);
+jobs.mount(app,appUrl);
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/login', (req, res) => res.type('html').send(authPage()));
@@ -771,16 +774,11 @@ async function runAgent(message, imageDataUrl = null, fileIds = []) {
   let responseInput = input;
 
   for (let turn = 0; turn < 4; turn += 1) {
-    let response = await fetch('https://api.openai.com/v1/responses', {
+    const response = await require('./jobs').routeAI('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
       body: JSON.stringify({ model: openAIModel, input: responseInput, tools, tool_choice: mustDelegate && turn===0 ? {type:'function',name:'delegate_to_team'} : 'auto' }),
-    });
-    if (response.status >= 500) {
-      await new Promise(resolve => setTimeout(resolve, 750));
-      response = await fetch('https://api.openai.com/v1/responses', { method:'POST', headers:{'Content-Type':'application/json',Authorization:`Bearer ${process.env.OPENAI_API_KEY}`}, body:JSON.stringify({model:openAIModel,input:responseInput,tools,tool_choice:'auto'}) });
-    }
-
+    },{message,plain,primary:openAIModel});
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data?.error?.message || 'The AI agent request failed.');
 
@@ -986,7 +984,7 @@ app.post('/api/push/:operation',async(req,res)=>{
 app.post('/api/internal/push-reminders',async(req,res)=>{
   const token=String(req.headers.authorization||'').replace(/^Bearer /,'');
   if (!await verifySchedulerToken(token)) return res.status(401).json({error:'Unauthorized scheduler.'});
-  try {if(telegram) await telegram.tick();
+  try {void jobs.tick(); if(telegram) await telegram.tick();
     if(req.query.channel==='telegram' || telegram?.enabled()) return res.json({ok:true,channel:'telegram',enabled:Boolean(telegram?.enabled())});
     const result=await jarvisPush.processDue();res.status(result.failed?503:200).json({ok:!result.failed,...result});}
   catch {res.status(503).json({error:'Reminder delivery could not complete.'});}
@@ -1313,6 +1311,11 @@ if (require.main === module) {
     }
     if (pool) setInterval(() => purgeExpiredExcelFiles(pool).catch(err => console.error('Excel purge failed:', err)), 24 * 60 * 60 * 1000);
     if (caldav) await caldav.discover();
+    if(pool){
+      await jobs.init();
+      setInterval(()=>void jobs.tick(),30000).unref();
+      void jobs.tick();
+    }
     telegram?.start();
     app.listen(port, '0.0.0.0', () => console.log(`Personal Agent running on ${port}; storage:${hasDatabase}; AI:${hasOpenAI}; ClearCFO:${Boolean(clearCfoApiUrl)}; CalDAV:${Boolean(caldav)}`));
   }).catch(err => { console.error('Database initialization failed:', err); process.exit(1); });

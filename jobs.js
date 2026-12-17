@@ -1,0 +1,105 @@
+'use strict';
+const desktop=['calculator','jarvis','clearcfo','notes'];
+const brief='What are my top three priorities today? Use live calendar, actionable emails and projects. Give one next action for each. Read only.';
+async function routeAI(url,opts,{message,plain,primary},request=fetch,env=process.env){
+  const first=plain && message.length<180 && !/analy|financial|compare|budget|forecast|delegate|report|excel/i.test(message)
+    ? env.JARVIS_FAST_MODEL||primary : primary;
+  const backup=first===primary?env.JARVIS_FALLBACK_MODEL||primary:primary;
+  for(const model of [first,backup]){
+    let res;
+    try{
+      res=await request(url,{...opts,signal:AbortSignal.timeout(90000),body:JSON.stringify({...JSON.parse(opts.body),model})});
+    }catch(e){if(opts.retried)throw e;opts={...opts,retried:true};continue;}
+    if(opts.retried || (res.status!==429 && res.status<500 && !(res.status===404&&first!==primary)))return res;
+    opts={...opts,retried:true};
+  }
+}
+function createJobs({pool,run,notify}){
+  let working=false,ready=false;
+  async function init(){
+    await pool.query(`CREATE TABLE IF NOT EXISTS jarvis_jobs(
+      id bigserial PRIMARY KEY, kind text NOT NULL, prompt text NOT NULL, status text DEFAULT 'queued',
+      created timestamptz DEFAULT now(), started timestamptz, finished timestamptz, result text,
+      daily date UNIQUE, notified boolean DEFAULT false, attempts int DEFAULT 0, retry timestamptz);
+      CREATE TABLE IF NOT EXISTS jarvis_preferences(id int PRIMARY KEY, morning boolean DEFAULT false);
+      INSERT INTO jarvis_preferences(id) VALUES(1) ON CONFLICT DO NOTHING`);
+    ready=true;
+  }
+  async function add(kind,prompt){
+    if(!['agent','desktop'].includes(kind)||typeof prompt!=='string'||!prompt.trim()||prompt.length>5000||
+      (kind==='desktop'&&!desktop.includes(prompt)))throw Error('Invalid task');
+    const {rows}=await pool.query("INSERT INTO jarvis_jobs(kind,prompt) VALUES($1,$2) RETURNING id",[kind,prompt.trim()]);
+    return rows[0].id;
+  }
+  async function claim(kind){
+    const {rows}=await pool.query(`UPDATE jarvis_jobs SET status='running',started=now()
+      WHERE id=(SELECT id FROM jarvis_jobs WHERE status='queued' AND kind=$1
+      AND (kind!='desktop' OR created>now()-interval '30 minutes') ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`,[kind]);
+    return rows[0];
+  }
+  async function finish(id,status,result,kind){
+    await pool.query("UPDATE jarvis_jobs SET status=$2,result=$3,finished=now() WHERE id=$1 AND kind=$4 AND status='running'",[id,status,result,kind]);
+  }
+  async function tick(){
+    if(!ready || working)return;
+    working=true;
+    try{
+      await pool.query(`UPDATE jarvis_jobs SET status='failed',finished=now(),result='Interrupted or expired. Check the outcome before retrying.'
+        WHERE (status='running' AND started<now()-interval '30 minutes') OR (kind='desktop' AND status='queued' AND created<now()-interval '30 minutes')`);
+      await pool.query(`INSERT INTO jarvis_jobs(kind,prompt,daily) SELECT 'agent',$1,localtime_chi::date
+        FROM jarvis_preferences, (SELECT now() AT TIME ZONE 'America/Chicago' AS localtime_chi) t
+        WHERE morning AND extract(hour FROM localtime_chi) BETWEEN 7 AND 10 ON CONFLICT DO NOTHING`,[brief]);
+      const job=await claim('agent');
+      if(job){
+        try{
+          const result=await run(job.prompt);
+          await finish(job.id,'completed',result,'agent');
+        }catch{await finish(job.id,'failed','Check chat and approvals before retrying.','agent');}
+      }
+      if(notify?.enabled()){
+        const {rows:[n]}=await pool.query(`UPDATE jarvis_jobs SET attempts=attempts+1,retry=now()+interval '3 minutes'
+          WHERE id=(SELECT id FROM jarvis_jobs WHERE finished>now()-interval '24 hours' AND NOT notified
+          AND (retry IS NULL OR retry<now()) AND attempts<5 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,status,daily`);
+        if(n){
+          await notify.send((n.daily?'Morning briefing':'Task #'+n.id)+' · '+n.status+'. Open Jarvis → Tasks for details.');
+          await pool.query('UPDATE jarvis_jobs SET notified=true WHERE id=$1',[n.id]);
+        }
+      }
+    }catch{console.warn('Background task check failed');}finally{working=false;}
+  }
+  function mount(app,origin){
+    app.use('/api/jobs',(req,res,next)=>{
+      res.set('Cache-Control','no-store');
+      if(!ready)return res.status(503).json({error:'Task storage unavailable'});
+      if(req.method!=='GET'&&(!req.is('application/json')||(req.headers.origin&&req.headers.origin!==new URL(origin).origin)))return res.sendStatus(403);
+      next();
+    });
+    app.get('/api/jobs',async(req,res)=>{
+      const {rows}=await pool.query('SELECT id,kind,prompt,status,result,created,finished FROM jarvis_jobs ORDER BY id DESC LIMIT 40');
+      const pref=await pool.query('SELECT morning FROM jarvis_preferences WHERE id=1');
+      res.json({jobs:rows,morning:pref.rows[0].morning,telegram:!!notify?.enabled()});
+    });
+    app.post('/api/jobs',async(req,res)=>{
+      try{const id=await add(req.body.kind,req.body.prompt);res.status(202).json({id});void tick();}
+      catch{res.status(400).json({error:'Unable to queue this task.'});}
+    });
+    app.post('/api/jobs/morning',async(req,res)=>{
+      if(typeof req.body.enabled!=='boolean')return res.sendStatus(400);
+      await pool.query('UPDATE jarvis_preferences SET morning=$1 WHERE id=1',[req.body.enabled]);res.json({ok:true});
+    });
+    app.post('/api/jobs/cancel',async(req,res)=>{
+      const r=await pool.query("UPDATE jarvis_jobs SET status='cancelled' WHERE id=$1 AND status='queued'",[req.body.id]);
+      res.json({cancelled:!!r.rowCount});
+    });
+    app.post('/api/jobs/claim',async(req,res)=>{
+      const job=await claim('desktop');res.json(job?{id:job.id,command:job.prompt}:{});
+    });
+    app.post('/api/jobs/finish',async(req,res)=>{
+      const ok=req.body.ok===true;
+      await finish(req.body.id,ok?'completed':'failed',ok?'Opened on home PC.':'Home PC could not open this app.','desktop');
+      res.json({ok:true});
+    });
+  }
+  return {init,add,tick,mount,claim,finish};
+}
+module.exports={createJobs,routeAI};

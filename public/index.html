@@ -110,7 +110,7 @@ main#contentScroller{flex:1 1 auto;min-height:0;width:100%;overflow-x:hidden;ove
   <div class="title-block"><h1>JARVIS</h1><p id="statusLine">Ready</p></div>
   <div class="top-actions"><button class="ghost-btn" onclick="toggleDrawer(true)">☰ More</button><button class="ghost-btn" onclick="logout()">Sign out</button></div>
 </header>
-<nav class="view-tabs" aria-label="Jarvis view"><button id="todayTab" class="btn secondary" aria-pressed="false" onclick="showJarvisView('today')">Today</button><button id="chatTab" class="btn secondary" aria-pressed="true" onclick="showJarvisView('chat')">Chat</button></nav>
+<nav class="view-tabs" aria-label="Jarvis view"><button id="todayTab" class="btn secondary" aria-pressed="false" onclick="showJarvisView('today')">Today</button><button id="chatTab" class="btn secondary" aria-pressed="true" onclick="showJarvisView('chat')">Chat</button><button class="btn secondary" id="jobsOpen">Tasks</button></nav>
 <main id="contentScroller">
 <section id="approvalBar" class="approval-bar" style="display:none"><div id="approvals"></div></section>
 <section id="todayView" hidden><section id="dayReview"></section><div class="attention-head"><h2>Your next actions</h2><button id="attentionRefresh" class="btn secondary" onclick="loadAttention()">Refresh</button></div><div id="attentionStatus" class="attention-status" role="status"></div><div id="attentionItems" class="attention-grid"></div><section id="mailFollowups"></section></section>
@@ -469,4 +469,4 @@ load();
 chatSyncTimer=setInterval(syncChat,3000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
-<script src="/clear-roots-queue.js"></script><script src="/recovery.js"></script><script src="/push-ui.js"></script><script src="/excel-ui.js"></script><script src="/layout-debug.js"></script></body></html>
+<script src="/clear-roots-queue.js"></script><script src="/recovery.js"></script><script src="/push-ui.js"></script><script src="/excel-ui.js"></script><script src="/layout-debug.js"></script><script src="/jobs-ui.js"></script></body></html>
