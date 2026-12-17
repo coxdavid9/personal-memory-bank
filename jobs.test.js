@@ -42,3 +42,22 @@ assert permitted(.8,Voice())
 `]);
  assert.equal(r.status,0,String(r.stderr));
 });
+
+test('PowerShell companion parses and accepts only fixed application launches',{skip:!process.env.GITHUB_ACTIONS},()=>{
+ const r=require('node:child_process').spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',`
+ $ErrorActionPreference='Stop'
+ $errors=$null;$tokens=$null
+ $ast=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path desktop/Jarvis.ps1).Path,[ref]$tokens,[ref]$errors)
+ if($errors.Count){throw ($errors|Out-String)}
+ $fn=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Open-JarvisApp'},$true)
+ . ([scriptblock]::Create($fn.Extent.Text))
+ function Start-Process($target){$script:launched=$target}
+ $env:SystemRoot='C:\\Windows'
+ Open-JarvisApp calculator
+ if($launched -notlike '*calc.exe'){throw 'calculator failed'}
+ $rejected=$false
+ try{Open-JarvisApp 'unknown'}catch{$rejected=$true}
+ if(!$rejected){throw 'unexpected desktop command accepted'}
+ `],{encoding:'utf8'});
+ assert.equal(r.status,0,String(r.stderr));
+});
