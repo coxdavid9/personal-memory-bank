@@ -55,3 +55,37 @@ test('record unsuccessful calls separately from accepted deliveries',async()=>{
   state.fail=true;await bridge.tick();state.fail=false;await bridge.tick();
   assert.deepEqual(queries.filter(([sql])=>sql.includes('INSERT INTO telegram_deliveries')).map(([,a])=>a[2]),[false,true]);
 });
+
+test('PostgreSQL handles opt-in, completion, retries and duplicate ticks', {skip:!process.env.TEST_WORKFLOW_DATABASE_URL},async t=>{
+  const {Pool}=require('pg');
+  const pool=new Pool({connectionString:process.env.TEST_WORKFLOW_DATABASE_URL,max:1});
+  t.after(()=>pool.end());
+  // Pin all queries to temporary tables on a dedicated test connection.
+  await pool.query("CREATE TEMP TABLE memories(id bigint PRIMARY KEY, text text, due_at timestamptz, done boolean DEFAULT false)");
+  const {config,state,calls}=fixture();
+  const bridge=createTelegram({...config,pool:{connect:()=>pool.connect(),query:(sql,args)=>pool.query(sql.replaceAll('CREATE TABLE IF NOT EXISTS','CREATE TEMP TABLE IF NOT EXISTS'),args)}});
+  await bridge.init();
+  const receive=(text,id)=>bridge.incoming({get:()=>calls[0].secret_token,body:{update_id:id,message:{
+    chat:{type:'private',id:123},from:{id:123},date:Date.now()/1000,text}}},{sendStatus:n=>assert.equal(n,204)});
+  await receive('/test',1);
+  await pool.query("UPDATE telegram_channels SET test_at=now()-interval '1 second'");
+  await bridge.tick();
+  await receive(calls.at(-1).text.match(/\/enable [0-9]{6}/)[0],2);
+  assert.ok(bridge.enabled());
+  await pool.query("INSERT INTO memories VALUES(1,'completed',now(),true),(2,'due',now(),false),(3,'old',now()-interval '1 day',false)");
+  state.fail=true;
+  await bridge.tick();
+  const first=await pool.query('SELECT * FROM telegram_deliveries');
+  assert.equal(first.rows.length,1);
+  assert.equal(first.rows[0].sent_at,null);
+  await pool.query('UPDATE telegram_deliveries SET retry_at=now()');
+  state.fail=false;
+  await bridge.tick();await bridge.tick();
+  const sent=await pool.query('SELECT * FROM telegram_deliveries');
+  assert.equal(sent.rows.length,1);
+  assert.equal(sent.rows[0].attempts,2);
+  assert.ok(sent.rows[0].sent_at);
+  assert.equal(calls.filter(c=>c.text?.includes('• due')).length,2);
+  await receive('/pause',3);
+  assert.equal(bridge.enabled(),false);
+});
