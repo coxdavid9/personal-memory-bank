@@ -100,9 +100,18 @@ function oauthCipherKey(){return crypto.createHash('sha256').update(authSecret).
 function encryptSecret(value){const iv=crypto.randomBytes(12);const cipher=crypto.createCipheriv('aes-256-gcm',oauthCipherKey(),iv);const body=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return [iv,cipher.getAuthTag(),body].map(x=>x.toString('base64url')).join('.');}
 function decryptSecret(value){const [iv,tag,body]=String(value).split('.').map(x=>Buffer.from(x,'base64url'));const d=crypto.createDecipheriv('aes-256-gcm',oauthCipherKey(),iv);d.setAuthTag(tag);return Buffer.concat([d.update(body),d.final()]).toString('utf8');}
 const jarvisPush=new JarvisPush({pool,encrypt:encryptSecret,decrypt:decryptSecret});
+const telegram=require('./telegram').createTelegram({pool, appUrl, chat:async message=>{
+  const result=await runAgent(message,null,[]);
+  const reply=!require('./live-projects').report(message) && isWorkPriorityQuestion(message)
+    ? enforceAttentionLimit(result.text,3) : result.text;
+  await pool.query("INSERT INTO agent_messages(role,content,actions) VALUES('user',$1,'[]'),('assistant',$2,$3)",
+    [message,reply,JSON.stringify(result.actions||[])]);
+  return reply;
+}});
 async function scheduleReminderPush(memory) {
   if (!memory.due || memory.done || new Date(memory.due)<=new Date()) return false;
   try {
+  if (telegram?.enabled()) return true;
   const status=await jarvisPush.status();
   return Boolean(status.available && status.devices>0 && status.lastTick && Date.now()-new Date(status.lastTick).getTime()<20*60*1000);
   } catch {return false;}
@@ -112,6 +121,7 @@ async function initGoogleOAuthStore(){if(!pool||!authSecret)return;await pool.qu
 
 app.use(express.json({ limit: '5mb', verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
 app.use(express.urlencoded({ extended: false }));
+if(telegram) app.post('/api/telegram/incoming',telegram.incoming);
 app.use(requireAuth);
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -289,7 +299,7 @@ async function scheduleReminderEmail(memory) {
 }
 
 async function scheduleReminderNtfy(memory) {
-  if (!hasNtfyReminders || !memory.due || memory.done) return false;
+  if (telegram?.enabled() || !hasNtfyReminders || !memory.due || memory.done) return false;
   const due = new Date(memory.due), now = Date.now(), min = now + 10 * 1000, max = now + 3 * 24 * 60 * 60 * 1000;
   if (Number.isNaN(due.getTime()) || due.getTime() < min || due.getTime() > max) return false;
   const sequenceId = String(memory.id);
@@ -960,7 +970,7 @@ app.get('/api/google/oauth/status',(req,res)=>res.json({configured:googleOAuth.i
 app.get('/api/google/oauth/start',(req,res)=>{try{res.redirect(googleOAuth.createAuthorizationUrl());}catch(err){res.status(503).json({error:err.message});}});
 app.get('/api/google/oauth/callback',async(req,res)=>{try{if(!googleOAuth.consumeState(req.query.state))return res.status(400).type('html').send('Invalid or expired Google OAuth state. Return to Jarvis and try again.');if(req.query.error)return res.status(400).type('html').send('Google authorization was not granted.');const tokens=await googleOAuth.exchangeCode(String(req.query.code||''));if(!tokens.refresh_token&&!googleOAuth.isConnected())return res.status(400).type('html').send('Google did not return offline access. Return to Jarvis and reconnect.');res.redirect('/?google=connected');}catch(err){console.error('Google OAuth callback failed:',err.message);res.status(400).type('html').send('Unable to connect work Gmail: '+String(err.message).replace(/[<>&]/g,''));}});
 
-app.get('/api/status', (req, res) => res.json({ authenticated: isAuthenticated(req), authConfigured: Boolean(authPassword && authSecret), persistentStorage: hasDatabase, emailReminders: hasEmailReminders, ntfyReminders: hasNtfyReminders, aiAgent: hasOpenAI, clearCfoConnected: Boolean(clearCfoApiUrl), caldavConfigured: Boolean(caldav), caldavCalendar: caldav ? caldav.calendarName : null, model: openAIModel }));
+app.get('/api/status', (req, res) => res.json({ authenticated: isAuthenticated(req), authConfigured: Boolean(authPassword && authSecret), persistentStorage: hasDatabase, emailReminders: hasEmailReminders, telegramConfigured:Boolean(telegram), telegramReminders:Boolean(telegram?.enabled()), ntfyReminders: hasNtfyReminders && !telegram?.enabled(), aiAgent: hasOpenAI, clearCfoConnected: Boolean(clearCfoApiUrl), caldavConfigured: Boolean(caldav), caldavCalendar: caldav ? caldav.calendarName : null, model: openAIModel }));
 
 app.get('/api/push/config',async(req,res)=>{
   try {res.setHeader('Cache-Control','no-store');res.json(await jarvisPush.status());}
@@ -976,7 +986,9 @@ app.post('/api/push/:operation',async(req,res)=>{
 app.post('/api/internal/push-reminders',async(req,res)=>{
   const token=String(req.headers.authorization||'').replace(/^Bearer /,'');
   if (!await verifySchedulerToken(token)) return res.status(401).json({error:'Unauthorized scheduler.'});
-  try {const result=await jarvisPush.processDue();res.status(result.failed?503:200).json({ok:!result.failed,...result});}
+  try {if(telegram) await telegram.tick();
+    if(req.query.channel==='telegram' || telegram?.enabled()) return res.json({ok:true,channel:'telegram',enabled:Boolean(telegram?.enabled())});
+    const result=await jarvisPush.processDue();res.status(result.failed?503:200).json({ok:!result.failed,...result});}
   catch {res.status(503).json({error:'Reminder delivery could not complete.'});}
 });
 
@@ -1224,7 +1236,7 @@ app.post('/api/memories', async (req, res) => {
     if (!memory.text) return res.status(400).json({ error: 'Text is required.' });
     const { rows } = await pool.query(`INSERT INTO memories(text,type,due_at,priority) VALUES($1,$2,$3,$4) RETURNING id,created_at AS created,text,type,due_at AS due,priority,done,reminder_email_id`, [memory.text, memory.type, memory.due, memory.priority]);
     const saved = rows[0]; let reminderScheduled = false; let reminderChannels = []; let reminderError = null;
-    if (await scheduleReminderPush(saved)) {reminderScheduled=true;reminderChannels.push('jarvis-push');}
+    if (await scheduleReminderPush(saved)) {reminderScheduled=true;reminderChannels.push(telegram?.enabled()?'telegram':'jarvis-push');}
     if (saved.due) {
       if (hasEmailReminders) try { const scheduled = await scheduleReminderEmail(saved); if (scheduled.id) { saved.reminder_email_id = scheduled.id; reminderScheduled = true; reminderChannels.push('email'); await pool.query('UPDATE memories SET reminder_email_id=$1 WHERE id=$2', [scheduled.id, saved.id]); } } catch (err) { reminderError = err.message; console.error('Reminder email scheduling failed:', err); }
       if (hasNtfyReminders) try { if (await scheduleReminderNtfy(saved)) { reminderScheduled = true; reminderChannels.push('phone'); } } catch (err) { reminderError = reminderError || err.message; console.error('Phone reminder scheduling failed:', err); }
@@ -1301,6 +1313,7 @@ if (require.main === module) {
     }
     if (pool) setInterval(() => purgeExpiredExcelFiles(pool).catch(err => console.error('Excel purge failed:', err)), 24 * 60 * 60 * 1000);
     if (caldav) await caldav.discover();
+    telegram?.start();
     app.listen(port, '0.0.0.0', () => console.log(`Personal Agent running on ${port}; storage:${hasDatabase}; AI:${hasOpenAI}; ClearCFO:${Boolean(clearCfoApiUrl)}; CalDAV:${Boolean(caldav)}`));
   }).catch(err => { console.error('Database initialization failed:', err); process.exit(1); });
 }
