@@ -1,7 +1,7 @@
 'use strict';
 const {createHmac, timingSafeEqual, randomInt} = require('node:crypto');
 
-function createTelegram({pool, appUrl, chat, env=process.env, request=fetch}) {
+function createTelegram({pool, appUrl, chat, queue, env=process.env, request=fetch}) {
   const token=env.TELEGRAM_BOT_TOKEN || '';
   const owner=env.TELEGRAM_OWNER_ID || '';
   if (!pool || !/^\d+:[\w-]{25,}$/.test(token) || !/^[1-9]\d{0,15}$/.test(owner)) return null;
@@ -38,7 +38,11 @@ function createTelegram({pool, appUrl, chat, env=process.env, request=fetch}) {
     ready=true;
   }
   async function command(text) {
-    if(text==='/start' || text==='/help') return send('Jarvis connected. Send a question or /test for a scheduled check. /status shows delivery health. /pause stops reminders. Use the Jarvis app for sensitive data and approvals.');
+    if(text==='/start' || text==='/help') return send('Jarvis connected. Use /task followed by a request for background work. Send a question or /test for a scheduled check. /status shows delivery health. /pause stops reminders. Use the Jarvis app for sensitive data and approvals.');
+    if(text.startsWith('/task ') && queue){
+      const id=await queue(text.slice(6));
+      return send('Queued task #'+id+'. Check Tasks in Jarvis for results.');
+    }
     if(text==='/test') {
       await pool.query("UPDATE telegram_channels SET test_at=now()+interval '1 minute',code=NULL,expires=NULL WHERE channel=$1",[key]);
       return send('Immediate check received. Lock your phone. A separate test is due in about a minute while Jarvis is awake.');
@@ -131,6 +135,6 @@ function createTelegram({pool, appUrl, chat, env=process.env, request=fetch}) {
     }
     void run();
   }
-  return {start,incoming,init,tick,enabled:()=>ready && active};
+  return {send,start,incoming,init,tick,enabled:()=>ready && active};
 }
 module.exports={createTelegram};
