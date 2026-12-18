@@ -20,9 +20,9 @@ test('mobile task dialog queues, escapes and closes at narrow phone widths',{ski
  const el=id=>document.getElementById(id);
  el('jobsOpen').click();
  await new Promise(r=>setTimeout(r,40));
- const home=document.querySelector('#jobForm summary');
- home.click();
- const readable=home.parentNode.open && el('pcSend').offsetHeight>0 && getComputedStyle(home).color==='rgb(101, 235, 255)' && getComputedStyle(el('jobHealth')).color==='rgb(206, 224, 242)' && getComputedStyle(home.closest('dialog')).backgroundColor==='rgb(12, 25, 41)';
+ const home=document.querySelector('#pcPanel label');
+ 
+ const readable=el('pcApp').offsetHeight>0 && el('pcSend').offsetHeight>0 && getComputedStyle(home).color==='rgb(101, 235, 255)' && getComputedStyle(el('jobHealth')).color==='rgb(206, 224, 242)' && getComputedStyle(home.closest('dialog')).backgroundColor==='rgb(12, 25, 41)';
  el('jobText').value='<b>example</b>';
  el('jobSubmit').click();
  await new Promise(r=>setTimeout(r,40));
