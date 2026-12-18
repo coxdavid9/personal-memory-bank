@@ -9,11 +9,19 @@ function createTelegram({pool, appUrl, chat, queue, env=process.env, request=fet
   const secret=createHmac('sha256',token).update('jarvis/'+key).digest('hex');
   let ready=false, busy=false, active=false;
   async function api(method,body) {
-    const response=await request('https://api.telegram.org/bot'+token+'/'+method,{
+    let response;
+    try {response=await request('https://api.telegram.org/bot'+token+'/'+method,{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
       signal:AbortSignal.timeout(12000)
-    });
-    if (!response.ok || !(await response.json()).ok) throw Error('Telegram request failed');
+    });} catch(e){
+      console.warn('Telegram transport failure',method,e.name==='TimeoutError'?'timeout':'network');
+      throw Error('Telegram transport failed');
+    }
+    const data=await response.json().catch(()=>null);
+    if(!response.ok || !data?.ok){
+      console.warn('Telegram API failure',method,Number(response.status)||0,Number(data?.error_code)||0);
+      throw Object.assign(Error('Telegram request failed'),{delay:Number(data?.parameters?.retry_after)||0});
+    }
   }
   async function send(text) {
     const chars=Array.from(String(text || 'Open Jarvis to see the result.'));
@@ -38,7 +46,14 @@ function createTelegram({pool, appUrl, chat, queue, env=process.env, request=fet
     ready=true;
   }
   async function command(text) {
-    if(text==='/start' || text==='/help') return send('Jarvis connected. Use /task followed by a request for background work. Send a question or /test for a scheduled check. /status shows delivery health. /pause stops reminders. Use the Jarvis app for sensitive data and approvals.');
+    if(/^\/(start|help)(?:@\w+)?(?:\s|$)/i.test(text)){
+      try{return await send('Jarvis connected. Send /test to check notifications or /status for delivery health. Use /task followed by a request for background work.');}
+      catch(error){
+        if(error.delay>8)throw error;
+        await new Promise(resolve=>setTimeout(resolve,Math.max(750,error.delay*1000||0)));
+        return send('Jarvis connected. Send /test to check notifications.');
+      }
+    }
     if(text.startsWith('/task ') && queue){
       const id=await queue(text.slice(6));
       return send('Queued task #'+id+'. Check Tasks in Jarvis for results.');
