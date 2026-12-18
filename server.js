@@ -116,7 +116,7 @@ async function notifyAttention(message){
   }
   return sendNotification(message);
 }
-const telegram=require('./telegram').createTelegram({pool,appUrl,chat:sharedChat,queue:message=>jobs.add('agent',message)});
+const telegram=require('./telegram').createTelegram({pool,appUrl,chat:sharedChat,queue:message=>jobs.add('agent',message,true)});
 const jobs=require('./jobs').createJobs({pool,run:message=>sharedChat(message,true),notify:telegram});
 async function scheduleReminderPush(memory) {
   if (!memory.due || memory.done || new Date(memory.due)<=new Date()) return false;

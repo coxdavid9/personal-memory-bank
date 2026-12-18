@@ -61,3 +61,12 @@ test('PowerShell companion parses and accepts only fixed application launches',{
  `],{encoding:'utf8'});
  assert.equal(r.status,0,String(r.stderr));
 });
+
+test('deliver answers in Telegram without echoing prompts or private web results',()=>{
+ const {delivery}=require('./jobs');
+ const job={kind:'agent',id:20,via_telegram:true,status:'completed',prompt:'private prompt',result:'**Two requests** need a reply.'};
+ assert.equal(delivery(job),'Two requests need a reply.');
+ assert.match(delivery({...job,via_telegram:false}),/Jarvis Chat/);
+ assert.match(delivery({...job,result:'Verification code 123456'}),/Private result/);
+ assert.match(delivery({kind:'desktop',prompt:'notes',status:'completed'}),/Notepad opened/);
+});

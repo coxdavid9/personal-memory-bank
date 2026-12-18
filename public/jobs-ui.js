@@ -32,15 +32,14 @@
   try{
    const data=await api('/api/jobs');
    el('morning').checked=data.morning;
-   el('jobHealth').textContent=data.telegram?'Telegram alerts enabled':'Telegram alerts inactive · results stay here';
+   el('jobHealth').textContent=data.telegram?'Telegram alerts enabled':'Telegram alerts inactive · answers appear in Chat';
    const next=JSON.stringify(data.jobs);if(next===version)return;
-   const list=el('jobList'),open=new Set([...list.querySelectorAll('details[open]')].map(d=>d.id));
+   const list=el('jobList');
    list.replaceChildren();
    for(const j of data.jobs){
-    const card=document.createElement('article'),heading=document.createElement('strong'),body=document.createElement('details'),label=document.createElement('summary');
+    const card=document.createElement('article'),heading=document.createElement('strong'),label=document.createElement('p');
     heading.textContent='#'+j.id+' · '+j.status+' · '+new Date(j.created).toLocaleString();
-    label.textContent=j.prompt;body.id='result'+j.id;body.open=open.has(body.id);body.append(label);
-    const result=document.createElement('p');result.textContent=j.result||'No result yet';body.append(result);card.append(heading,body);
+    label.textContent=j.prompt;card.append(heading,label);
     if(j.status==='queued'){
      const cancel=document.createElement('button');cancel.className='btn secondary';cancel.textContent='Cancel';
      cancel.onclick=()=>act(cancel,async()=>{const r=await post('/cancel',{id:j.id});return r.cancelled?'Cancelled':'Already started';});card.append(cancel);
@@ -59,7 +58,12 @@
  el('jobsClose').onclick=()=>dialog.close();
  el('jobForm').onsubmit=e=>{e.preventDefault();act(el('jobSubmit'),async()=>{
   const prompt=el('jobText').value.trim();if(!prompt)return 'Enter a request first.';
-  const r=await post('',{kind:'agent',prompt});el('jobText').value='';return 'Queued #'+r.id;
+  const r=await post('',{kind:'agent',prompt});el('jobText').value='';if(typeof showJarvisView==='function'){
+    dialog.close();showJarvisView('chat');
+    const note=document.createElement('p');note.setAttribute('role','status');note.textContent='Working on #'+r.id+' · Your answer will appear in Chat.';
+    el('chatView').prepend(note);setTimeout(()=>note.remove(),5000);
+  }
+  return 'Queued #'+r.id;
  });};
  el('pcSend').onclick=()=>act(el('pcSend'),async()=>'Queued #'+(await post('',{kind:'desktop',prompt:el('pcApp').value})).id);
  el('morning').onchange=e=>act(e.target,async()=>{await post('/morning',{enabled:e.target.checked});return 'Briefing preference saved';});

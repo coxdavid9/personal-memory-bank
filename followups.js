@@ -10,6 +10,7 @@ function classify(m){
   if(/oauth application|security alert|new sign.in|new login|third.party access/i.test(subject))return 'Verify if unfamiliar';
   if(/payment received|payment confirmation|successfully (signed|processed)|all parties have signed|fully executed|completed:|order confirmation|delivery confirmation|no action (is )?(needed|required)|your receipt|order delivered/i.test(subject))return;
   if(/\b(action required|signature required|request for information|we request information|documents required|please sign|review and sign|additional information (needed|required)|respond by)\b/i.test(subject))return 'Action requested';
+  if(/^welcome to (?:amazon )?prime(?: shipping)?[!. ]*$/i.test(subject.trim()))return;
   if(/newsletter|% off|flash sale|last chance|coupon|weekly digest|special offer|exclusive offer|ends (today|soon)|limited.time|unsubscribe/i.test(subject)||/marketing|promo|newsletter/i.test(m.senderAddress||''))return;
   if(/payment due|statement is ready|bill is ready|upcoming payment/i.test(subject)&&!/autopay|auto pay|automatic payment|scheduled payment|\$0\.00/i.test(text))return 'Check due date';
   if(/\b(please|can you|could you|would you|will you|we need you to)\s+(?:please\s+)?(?:reply|respond|confirm|provide|review|send|return|sign|complete|submit|let me know|advise|share|upload|call|check|approve|forward)\b|\b(?:are you available|does .{1,45} work for you|need your (?:approval|signature|feedback))\b/i.test(text)){

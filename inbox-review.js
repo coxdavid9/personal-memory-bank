@@ -7,12 +7,12 @@ function matches(text){
 function summarize(data,now=Date.now()){
  if(!Array.isArray(data.email)||!Array.isArray(data.followups?.open))throw Error('Inbox unavailable');
  const recent=m=>Date.parse(m.date)>=now-86400000&&Date.parse(m.date)<=now;
- const items=data.followups.open.filter(recent).sort((a,b)=>b.score-a.score||Date.parse(b.date)-Date.parse(a.date)).slice(0,3);
+ const items=data.followups.open.filter(recent).filter(m=>!/^welcome to (?:amazon )?prime(?: shipping)?[!. ]*$/i.test(String(m.subject).trim())).sort((a,b)=>b.score-a.score||Date.parse(b.date)-Date.parse(a.date)).slice(0,3);
  const count=data.email.filter(recent).length;
  const title='Yahoo inbox · last 24 hours · '+count+' visible messages in the latest '+data.inboxSample+' sampled.';
  const warning=typeof data.sentSample==='number'?'':' Sent mail unavailable. Verify replies.';
- const lines=items.map((m,i)=>(i+1)+'. '+m.reason+' — '+String(m.subject||'Untitled').replace(/\s+/g,' ').slice(0,140)+' ('+(m.senderAddress||'unknown sender')+'). '+(m.why||'Check whether this still needs a response.'));
- return {text:[title+warning,...(lines.length?lines:['No open priority matches in this sample.']),'No emails sent.'].join('\n'),actions:items.map(item=>({...item,type:'attention.item'}))};
+ const lines=items.map((m,i)=>(i+1)+'. '+m.reason+' — '+String(m.subject||'Untitled').replace(/\s+/g,' ').slice(0,140)+' ('+(m.senderAddress||'unknown sender')+').');
+ return {text:[...(lines.length?lines:['No open priorities found in the Yahoo messages reviewed.']),title+warning,'No emails sent.'].join('\n'),actions:items.map(item=>({...item,type:'attention.item'}))};
 }
 async function review(pool,run,yahoo){
  try{
