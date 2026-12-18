@@ -1,13 +1,21 @@
 (()=>{
  const dialog=document.createElement('dialog');
- dialog.style.cssText='border:none;border-radius:20px;color:#0f172a;width:min(92vw,560px);padding:18px;max-height:86dvh;overflow:auto';
+ dialog.style.cssText='box-sizing:border-box;background:#0c1929;color-scheme:dark;border:1px solid #34627a;border-radius:20px;color:#eef8ff;width:min(92vw,560px);padding:18px;max-height:86dvh;overflow:auto';
  dialog.innerHTML=`<style>
- dialog::backdrop{background:#0f172a88} #jobForm{display:grid;gap:10px}
- #jobForm textarea,#jobForm select{border:1px solid #cbd5e1;padding:12px;border-radius:10px;font:16px system-ui;width:100%;box-sizing:border-box}
- #jobList article{padding:14px 0;border-top:1px solid #dbe3ee;overflow-wrap:anywhere}
+ dialog::backdrop{background:#0f172a88} #jobForm{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;clear:both}
+ #jobForm label,#jobHealth,#jobInfo,#jobList,#jobForm details p{color:#cee0f2;line-height:1.5}
+ #jobForm label{display:flex;gap:9px;align-items:center}
+ #morning{accent-color:#43ddef;width:20px;height:20px;flex:none}
+ #jobForm details{border:1px solid #38627b;border-radius:12px;padding:0 12px;background:#11253b}
+ #jobForm summary{color:#65ebff;font-weight:700;cursor:pointer;line-height:46px}
+ #pcSend{width:100%;margin:10px 0;white-space:normal}
+ #jobForm textarea,#jobForm select{color:#f3fbff;background:#07101c}
+ #jobText::placeholder{color:#bacddd;opacity:1}
+ #jobForm textarea,#jobForm select{border:1px solid #6995ab;padding:12px;border-radius:10px;font:16px system-ui;width:100%;box-sizing:border-box}
+ #jobList article{padding:14px 0;border-top:1px solid #38627b;overflow-wrap:anywhere}
  #jobList summary{cursor:pointer;white-space:pre-wrap}
  #jobList p{white-space:pre-wrap;line-height:1.5}
- </style><button id="jobsClose" class="btn secondary" style="float:right">Close</button><h2>Tasks</h2>
+ </style><button id="jobsClose" class="btn secondary" style="float:right">Close</button><h2 style="color:#eef8ff">Tasks</h2>
  <form id="jobForm"><textarea id="jobText" maxlength="5000" rows="3" placeholder="What should Jarvis work on?" aria-label="Background task"></textarea>
  <button class="btn" id="jobSubmit">Run in background</button>
  <label><input type="checkbox" id="morning"> Morning briefing · 7 am Central when awake</label>
