@@ -14,14 +14,16 @@ async function routeAI(url,opts,{message,plain,primary},request=fetch,env=proces
     opts={...opts,retried:true};
   }
 }
+const taskTitle=require('./task-title');
 function delivery(n){
+ const title=taskTitle(n);
  const apps={calculator:'Calculator',notes:'Notepad',jarvis:'Jarvis',clearcfo:'ClearCFO'};
  if(n.kind==='desktop')return (apps[n.prompt]||'App')+(n.status==='completed'?' opened on your home PC.':' failed to launch. Check the desktop companion.');
- if(n.status==='failed')return 'Task #'+n.id+' failed. '+(n.result||'Check Jarvis Chat before retrying.');
- if(!n.via_telegram&&!n.daily)return 'Task #'+n.id+' · '+n.status+'. Your answer is in Jarvis Chat.';
+ if(n.status==='failed')return title+' failed. '+(n.result||'Check Jarvis Chat before retrying.');
+ if(!n.via_telegram&&!n.daily)return title+' · '+n.status+'. Your answer is in Jarvis Chat.';
  const text=String(n.result||'').replace(/\*\*/g,'').trim();
- if(!text||/password|secret|access token|verification code|one.time code|private key|routing number|account number|\b\d{9,}\b/i.test(text))return 'Private result for #'+n.id+' is in Jarvis Chat.';
- return (n.daily?'Morning briefing\n':'')+text+(n.status==='approval requested'?'\nReview the approval in Jarvis Chat.':'');
+ if(!text||/password|secret|access token|verification code|one.time code|private key|routing number|account number|\b\d{9,}\b/i.test(text))return title+' · Private result in Jarvis Chat.';
+ return title+'\n'+text+(n.status==='approval requested'?'\nReview the approval in Jarvis Chat.':'');
 }
 function createJobs({pool,run,notify}){
   let working=false,ready=false;
@@ -89,12 +91,12 @@ function createJobs({pool,run,notify}){
       next();
     });
     app.get('/api/jobs',async(req,res)=>{
-      const {rows}=await pool.query('SELECT id,kind,prompt,status,created,finished FROM jarvis_jobs ORDER BY id DESC LIMIT 40');
+      const {rows}=await pool.query('SELECT id,kind,prompt,status,daily,created,finished FROM jarvis_jobs ORDER BY id DESC LIMIT 40');
       const pref=await pool.query('SELECT morning FROM jarvis_preferences WHERE id=1');
-      res.json({jobs:rows,morning:pref.rows[0].morning,telegram:!!notify?.enabled()});
+      res.json({jobs:rows.map(j=>({...j,title:taskTitle(j)})),morning:pref.rows[0].morning,telegram:!!notify?.enabled()});
     });
     app.post('/api/jobs',async(req,res)=>{
-      try{const id=await add(req.body.kind,req.body.prompt);res.status(202).json({id});void tick();}
+      try{const id=await add(req.body.kind,req.body.prompt);res.status(202).json({id,title:taskTitle(req.body)});void tick();}
       catch{res.status(400).json({error:'Unable to queue this task.'});}
     });
     app.post('/api/jobs/morning',async(req,res)=>{
