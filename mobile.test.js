@@ -12,7 +12,7 @@ test('mobile task dialog queues, escapes and closes at narrow phone widths',{ski
  const fixture=`<script>
  const rows=[];
  async function api(path,opts){
-  if(opts){rows.push({id:1,created:new Date(),prompt:JSON.parse(opts.body).prompt,status:'completed',result:'hidden answer'});return {id:1}}
+  if(opts){rows.push({id:1,created:new Date(),title:JSON.parse(opts.body).prompt,status:'completed',result:'hidden answer'});return {id:1}}
   return {jobs:rows,morning:false,telegram:false};
  }
  ${js}
@@ -27,7 +27,7 @@ test('mobile task dialog queues, escapes and closes at narrow phone widths',{ski
  el('jobSubmit').click();
  await new Promise(r=>setTimeout(r,40));
  const dialog=document.querySelector('#jobForm').closest('dialog');
- const ok=readable && dialog.open && dialog.scrollWidth<=dialog.clientWidth+1 && document.querySelector('#jobList p')?.textContent==='<b>example</b>' && !document.querySelector('#jobList b') && !el('jobList').textContent.includes('hidden answer');
+ const ok=readable && dialog.open && dialog.scrollWidth<=dialog.clientWidth+1 && document.querySelector('#jobList strong')?.textContent==='<b>example</b>' && !document.querySelector('#jobList b') && !el('jobList').textContent.includes('#1') && !el('jobList').textContent.includes('hidden answer');
  el('jobsClose').click();
  document.body.setAttribute('data-outcome',ok&&!dialog.open?'passed':'failed');
  })();

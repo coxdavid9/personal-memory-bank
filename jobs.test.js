@@ -65,7 +65,9 @@ test('PowerShell companion parses and accepts only fixed application launches',{
 test('deliver answers in Telegram without echoing prompts or private web results',()=>{
  const {delivery}=require('./jobs');
  const job={kind:'agent',id:20,via_telegram:true,status:'completed',prompt:'private prompt',result:'**Two requests** need a reply.'};
- assert.equal(delivery(job),'Two requests need a reply.');
+ assert.equal(delivery(job),'Jarvis request\nTwo requests need a reply.');
+ assert.equal(delivery({...job,prompt:'Review my emails'}),'Yahoo inbox review\nTwo requests need a reply.');
+ for(const status of ['completed','failed','approval requested'])assert.doesNotMatch(delivery({...job,status}),/#20/);
  assert.match(delivery({...job,via_telegram:false}),/Jarvis Chat/);
  assert.match(delivery({...job,result:'Verification code 123456'}),/Private result/);
  assert.match(delivery({kind:'desktop',prompt:'notes',status:'completed'}),/Notepad opened/);

@@ -105,7 +105,7 @@ async function sharedChat(message,task=false){
   const reply=!require('./live-projects').report(message) && isWorkPriorityQuestion(message)
     ? enforceAttentionLimit(result.text,3) : result.text;
   await pool.query("INSERT INTO agent_messages(role,content,actions) VALUES('user',$1,'[]'),('assistant',$2,$3)",
-    [message,reply,JSON.stringify(result.actions||[])]);
+    [message,task?require('./task-title')({prompt:message})+'\n'+reply:reply,JSON.stringify(result.actions||[])]);
   if(task && result.actions?.some(a=>a.type==='tool.approval'))return {waiting:true,text:reply};
   return reply;
 }
