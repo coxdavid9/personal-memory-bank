@@ -56,7 +56,7 @@ function createTelegram({pool, appUrl, chat, queue, env=process.env, request=fet
     }
     if(text.startsWith('/task ') && queue){
       const id=await queue(text.slice(6));
-      return send('Queued task #'+id+'. Check Tasks in Jarvis for results.');
+      return send('Working on #'+id+(active?'. I’ll reply here.':'. Your answer will appear in Jarvis Chat.'));
     }
     if(text==='/test') {
       await pool.query("UPDATE telegram_channels SET test_at=now()+interval '1 minute',code=NULL,expires=NULL WHERE channel=$1",[key]);

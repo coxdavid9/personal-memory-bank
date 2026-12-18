@@ -14,6 +14,15 @@ async function routeAI(url,opts,{message,plain,primary},request=fetch,env=proces
     opts={...opts,retried:true};
   }
 }
+function delivery(n){
+ const apps={calculator:'Calculator',notes:'Notepad',jarvis:'Jarvis',clearcfo:'ClearCFO'};
+ if(n.kind==='desktop')return (apps[n.prompt]||'App')+(n.status==='completed'?' opened on your home PC.':' failed to launch. Check the desktop companion.');
+ if(n.status==='failed')return 'Task #'+n.id+' failed. '+(n.result||'Check Jarvis Chat before retrying.');
+ if(!n.via_telegram&&!n.daily)return 'Task #'+n.id+' · '+n.status+'. Your answer is in Jarvis Chat.';
+ const text=String(n.result||'').replace(/\*\*/g,'').trim();
+ if(!text||/password|secret|access token|verification code|one.time code|private key|routing number|account number|\b\d{9,}\b/i.test(text))return 'Private result for #'+n.id+' is in Jarvis Chat.';
+ return (n.daily?'Morning briefing\n':'')+text+(n.status==='approval requested'?'\nReview the approval in Jarvis Chat.':'');
+}
 function createJobs({pool,run,notify}){
   let working=false,ready=false;
   async function init(){
@@ -21,14 +30,15 @@ function createJobs({pool,run,notify}){
       id bigserial PRIMARY KEY, kind text NOT NULL, prompt text NOT NULL, status text DEFAULT 'queued',
       created timestamptz DEFAULT now(), started timestamptz, finished timestamptz, result text,
       daily date UNIQUE, notified boolean DEFAULT false, attempts int DEFAULT 0, retry timestamptz);
+      ALTER TABLE jarvis_jobs ADD COLUMN IF NOT EXISTS via_telegram boolean NOT NULL DEFAULT false;
       CREATE TABLE IF NOT EXISTS jarvis_preferences(id int PRIMARY KEY, morning boolean DEFAULT false);
       INSERT INTO jarvis_preferences(id) VALUES(1) ON CONFLICT DO NOTHING`);
     ready=true;
   }
-  async function add(kind,prompt){
+  async function add(kind,prompt,telegram=false){
     if(!['agent','desktop'].includes(kind)||typeof prompt!=='string'||!prompt.trim()||prompt.length>5000||
       (kind==='desktop'&&!desktop.includes(prompt)))throw Error('Invalid task');
-    const {rows}=await pool.query("INSERT INTO jarvis_jobs(kind,prompt) VALUES($1,$2) RETURNING id",[kind,prompt.trim()]);
+    const {rows}=await pool.query("INSERT INTO jarvis_jobs(kind,prompt,via_telegram) VALUES($1,$2,$3) RETURNING id",[kind,prompt.trim(),telegram]);
     return rows[0].id;
   }
   async function claim(kind){
@@ -63,9 +73,9 @@ function createJobs({pool,run,notify}){
       if(notify?.enabled()){
         const {rows:[n]}=await pool.query(`UPDATE jarvis_jobs SET attempts=attempts+1,retry=now()+interval '3 minutes'
           WHERE id=(SELECT id FROM jarvis_jobs WHERE finished>now()-interval '24 hours' AND NOT notified
-          AND (retry IS NULL OR retry<now()) AND attempts<5 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,status,daily`);
+          AND (retry IS NULL OR retry<now()) AND attempts<5 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,status,daily,kind,prompt,result,via_telegram`);
         if(n){
-          await notify.send((n.daily?'Morning briefing':'Task #'+n.id)+' · '+n.status+(n.status==='approval requested'?'. Review in Jarvis Chat.':'. Open Jarvis → Tasks for details.'));
+          await notify.send(delivery(n));
           await pool.query('UPDATE jarvis_jobs SET notified=true WHERE id=$1',[n.id]);
         }
       }
@@ -79,7 +89,7 @@ function createJobs({pool,run,notify}){
       next();
     });
     app.get('/api/jobs',async(req,res)=>{
-      const {rows}=await pool.query('SELECT id,kind,prompt,status,result,created,finished FROM jarvis_jobs ORDER BY id DESC LIMIT 40');
+      const {rows}=await pool.query('SELECT id,kind,prompt,status,created,finished FROM jarvis_jobs ORDER BY id DESC LIMIT 40');
       const pref=await pool.query('SELECT morning FROM jarvis_preferences WHERE id=1');
       res.json({jobs:rows,morning:pref.rows[0].morning,telegram:!!notify?.enabled()});
     });
@@ -106,4 +116,4 @@ function createJobs({pool,run,notify}){
   }
   return {init,add,tick,mount,claim,finish};
 }
-module.exports={createJobs,routeAI,brief};
+module.exports={delivery,createJobs,routeAI,brief};
