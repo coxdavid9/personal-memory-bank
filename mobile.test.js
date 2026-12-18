@@ -28,13 +28,15 @@ test('mobile task dialog queues, escapes and closes with a pinned close button o
  await new Promise(r=>setTimeout(r,40));
  const dialog=document.querySelector('#jobForm').closest('dialog');
  const ok=readable && dialog.open && dialog.scrollWidth<=dialog.clientWidth+1 && document.querySelector('#jobList strong')?.textContent==='<b>example</b>' && !document.querySelector('#jobList b') && !el('jobList').textContent.includes('#1') && !el('jobList').textContent.includes('hidden answer');
- const close=el('jobsClose'),before=close.getBoundingClientRect().top;
+ const close=el('jobsClose');
  for(let i=0;i<35;i++)el('jobList').append(el('jobList').firstElementChild.cloneNode(true));
+ dialog.scrollTop=0;
+ const before=close.getBoundingClientRect().top;
  dialog.scrollTop=dialog.scrollHeight;
  const rect=close.getBoundingClientRect();
  const pinned=dialog.scrollTop>100 && Math.abs(before-rect.top)<2 && rect.bottom<dialog.getBoundingClientRect().bottom;
  close.click();
- document.body.setAttribute('data-outcome',ok&&pinned&&!dialog.open?'passed':'failed');
+ document.body.setAttribute('data-outcome',ok&&pinned&&!dialog.open?'passed':[ok,pinned,before,rect.top].join('-'));
  })();
  </script>`;
  fs.writeFileSync(path.join(dir,'test.html'),page.replace('</body>',()=>fixture+'</body>'));
