@@ -129,7 +129,7 @@ main#contentScroller{flex:1 1 auto;min-height:0;width:100%;overflow-x:hidden;ove
   <aside class="drawer-panel">
     <div class="drawer-head"><div><h2 id="drawerTitle">Jarvis</h2><div id="drawerSubtitle" class="muted">Choose where you want to go.</div></div><button class="btn secondary" onclick="toggleDrawer(false)">Close</button></div>
     <div id="drawerHome" class="nav-grid">
-      <button class="nav-card market-nav" onclick="openSection('market')"><strong>Market</strong><span>Learn, research stocks, and review opportunities.</span></button>
+      <button class="nav-card market-nav" onclick="openSection('market')"><strong>Market</strong><span>Watch for meaningful changes and opportunities.</span></button>
       <button class="nav-card" onclick="openSection('inquiries')"><strong>Clear Roots inquiries</strong><span>Review messages and track follow-ups.</span></button>
       <button class="nav-card" onclick="openSection('projects')"><strong>Projects</strong><span>Businesses, licensing and active projects.</span></button>
       <button class="nav-card" onclick="openSection('connections')"><strong>Connections</strong><span>Email, calendars, and connected services.</span></button>
@@ -138,16 +138,12 @@ main#contentScroller{flex:1 1 auto;min-height:0;width:100%;overflow-x:hidden;ove
     </div>
     <div id="sectionMarket" class="drawer-view hidden">
       <button class="back-link" onclick="openSection('home')">← Back</button>
-      <div class="market-hero"><div class="eyebrow">MARKET</div><h3>Learn while you research.</h3><p>Pick a starting point. Jarvis will do the research and explain what the numbers mean.</p></div>
+      <div class="market-hero"><div class="eyebrow">MARKET SENTINEL</div><h3>What changed</h3><div id="marketWatch" style="white-space:pre-line;line-height:1.55" aria-live="polite">Checking quotes…</div></div>
       <div class="prompt-grid">
-        <button class="prompt-card" onclick="marketPrompt('What should I know about the market and my watchlist today? Explain why anything important matters.')"><strong>Today</strong><span>What actually matters right now?</span></button>
-        <button class="prompt-card" onclick="marketPrompt('I want to research a stock. Ask me for the ticker, then walk me through the company, fundamentals, valuation, risks, and what I should learn from it.')"><strong>Research a stock</strong><span>Start a guided company review.</span></button>
-        <button class="prompt-card" onclick="marketPrompt('Help me compare two stocks. Ask me for the tickers and explain the important differences in plain English.')"><strong>Compare stocks</strong><span>Understand two companies side by side.</span></button>
-        <button class="prompt-card" onclick="teachMarket()"><strong>Teach me</strong><span>Learn one useful concept at a time.</span></button>
-        <button class="prompt-card" onclick="marketPrompt('Show me my Opportunity Watch and explain what each status means and what I could research next.')"><strong>Opportunity Watch</strong><span>Review stocks under consideration.</span></button>
-        <button class="prompt-card" onclick="marketPrompt('Give me 4 useful MARKET OR INVESTING questions I could ask next. Use my current Market Sentinel, Opportunity Watch, and portfolio state. Do not include jobs, career, ClearCFO, email, calendar, or unrelated projects. Do not suggest questions that require data I do not currently have. If my portfolio has no holdings, do not suggest portfolio performance or allocation questions. If Opportunity Watch is empty, suggest how to begin using it. Keep the questions focused on learning the stock market and researching investments.')"><strong>What should I ask?</strong><span>Get ideas when you don't know where to start.</span></button>
+        <button class="prompt-card" onclick="marketPrompt('Review the latest material moves and recommend what deserves attention today.')"><strong>Today’s signals</strong><span>What changed and what to watch next.</span></button>
+        <button class="prompt-card" onclick="marketPrompt('Find up to three research opportunities using current evidence. Compare the strongest case with the main risk and explain what would change your view.')"><strong>Find opportunities</strong><span>Rank the strongest candidates and their risks.</span></button>
       </div>
-      <div class="drawer-section"><h3>Learning</h3><section class="card"><div id="marketLearning" class="muted">No lessons recorded yet.</div></section></div><div class="drawer-section market-portfolio"><h3>Portfolio</h3><section class="card"><div id="portfolio" class="muted">Loading...</div></section></div>
+      <div class="drawer-section market-portfolio"><h3>Portfolio</h3><section class="card"><div id="portfolio" class="muted">Loading...</div></section></div>
     </div>
     <div id="sectionInquiries" class="drawer-view hidden">
       <button class="back-link" onclick="openSection('home')">← Back</button>
@@ -443,7 +439,23 @@ async function send(){if(sendInFlight)return;const input=document.getElementById
 function quick(text){document.getElementById('message').value=text;send()}
 async function loadMarketLearning(){const el=document.getElementById('marketLearning');if(!el)return;try{const d=await api('/api/market-learning');const topics=d.topics||[];el.innerHTML=topics.length?'<div class="learning-list">'+topics.slice(0,6).map(x=>'<div class="learning-item">'+esc(x.topic)+' · '+esc(new Date(x.learned_at).toLocaleDateString())+'</div>').join('')+'</div>':'No lessons recorded yet.'}catch(e){el.textContent='Learning history unavailable.'}}
 async function teachMarket(){let topics=[];try{const d=await api('/api/market-learning');topics=(d.topics||[]).map(x=>x.topic).slice(0,12)}catch(e){}const prior=topics.length?'Topics I have already covered: '+topics.join('; ')+'. ':'I have not recorded any market lessons yet. ';marketPrompt(prior+'Teach me one stock-market concept that is useful for me to understand next. Build on prior topics when appropriate, avoid simply repeating them, use a practical example, and keep it beginner friendly. End with one short line beginning exactly "Lesson topic:" followed by the concept you taught.')}
-function openSection(name='home'){const map={inquiries:['Clear Roots inquiries','Review inquiries and save follow-up dates.'],market:['Market','Learn, research, and understand your investments.'],projects:['Projects','Your active work.'],connections:['Connections','Services Jarvis can read or use.'],memory:['Memory','Information available to Jarvis.'],settings:['Settings','Capabilities and controls.'],home:['Jarvis','Choose where you want to go.']};document.getElementById('drawerHome').style.display=name==='home'?'grid':'none';document.querySelectorAll('.drawer-view').forEach(el=>el.classList.add('hidden'));if(name!=='home'){const el=document.getElementById('section'+name.charAt(0).toUpperCase()+name.slice(1));if(el)el.classList.remove('hidden');if(name==='inquiries')window.loadClearRootsQueue?.();if(name==='market')loadMarketLearning().catch(()=>{})}const meta=map[name]||map.home;document.getElementById('drawerTitle').textContent=meta[0];document.getElementById('drawerSubtitle').textContent=meta[1];}
+function openSection(name='home'){const map={inquiries:['Clear Roots inquiries','Review inquiries and save follow-up dates.'],market:['Market','Signals, risks and suggested next steps.'],projects:['Projects','Your active work.'],connections:['Connections','Services Jarvis can read or use.'],memory:['Memory','Information available to Jarvis.'],settings:['Settings','Capabilities and controls.'],home:['Jarvis','Choose where you want to go.']};document.getElementById('drawerHome').style.display=name==='home'?'grid':'none';document.querySelectorAll('.drawer-view').forEach(el=>el.classList.add('hidden'));if(name!=='home'){const el=document.getElementById('section'+name.charAt(0).toUpperCase()+name.slice(1));if(el)el.classList.remove('hidden');if(name==='inquiries')window.loadClearRootsQueue?.();if(name==='market')refreshSentinel()}const meta=map[name]||map.home;document.getElementById('drawerTitle').textContent=meta[0];document.getElementById('drawerSubtitle').textContent=meta[1];}
+async function refreshSentinel(){
+ const el=document.getElementById('marketWatch');
+ el.textContent='Checking quotes…';
+ try{
+  const data=await api('/api/market-sentinel');
+  const rows=data.benchmarks?.length?data.benchmarks:data.watchlist;
+  const lines=[(data.benchmarks?.length?'Market overview':'Watchlist')+' · '+rows.map(x=>x.ticker).join(', ')];
+  if(!data.checked)lines.push('No current quotes available. Holding suggestions until prices refresh.');
+  else if(!data.material.length)lines.push('Keep watching. No move reached 3% among current quotes.');
+  for(const m of data.material.slice(0,3)){
+   lines.push(m.suggestion+'\n'+new Date(m.asOf).toLocaleString()+' · '+(m.headlines?.[0]||'No supporting headline available.'));
+  }
+  if(data.checked<data.total)lines.push((data.total-data.checked)+' stale or unavailable quotes excluded.');
+  el.textContent=lines.join('\n\n');
+ }catch{el.textContent='Unable to check quotes. Reopen Market to retry.';}
+}
 function marketPrompt(text){pendingChatScope='market';toggleDrawer(false);document.getElementById('message').value=text;send()}
 function toggleDrawer(open){document.getElementById('drawer').classList.toggle('hidden',!open);if(open)openSection('home')}
 

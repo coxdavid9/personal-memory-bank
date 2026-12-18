@@ -109,9 +109,13 @@ async function sharedChat(message,task=false){
   if(task && result.actions?.some(a=>a.type==='tool.approval'))return {waiting:true,text:reply};
   return reply;
 }
-async function notifyAttention(message){
+async function notifyAttention(message,signals=[]){
   if(telegram?.enabled()){
-    try{return await telegram.send('Jarvis found a new priority. Open Today for details.');}
+    try{
+      const moves=signals.filter(s=>s.marketKey).map(s=>s.detail);
+      if(moves.length<signals.length||!moves.length)moves.push('Jarvis found a new priority. Open Today for details.');
+      return await telegram.send(moves.join('\n'));
+    }
     catch{console.warn('Telegram priority alert unavailable');}
   }
   return sendNotification(message);
@@ -726,7 +730,7 @@ async function runAgent(message, imageDataUrl = null, fileIds = []) {
   const daily = require('./daily');
   const brief = reporting && live.briefing(message);
   const evidencePromise = reporting && !direct?.mail ? live.collect(runRead) : null;
-  const context = reporting || direct ? await getAgentContext(pool) : await getAgentContext(pool, { includeGithub: isWorkPriorityQuestion(message) });
+  const context = reporting || direct ? await getAgentContext(pool) : await getAgentContext(pool, { includeGithub: isWorkPriorityQuestion(message),includeRadar:message.startsWith('[MARKET MODE]')||isWorkPriorityQuestion(message) });
   const bills=require('./bill-status');
   const payment=plain && bills.statement(message);
   if(payment!==null && plain){
@@ -1167,7 +1171,7 @@ app.post('/api/agent/chat', async (req, res) => {
   if (!message && !image && !fileIds.length) return res.status(400).json({ error: 'Message or image is required.' });
   try {
     const rawFileIds = Array.isArray(req.body.fileIds) ? req.body.fileIds : [];
-    const scopedMessage = scope === 'market' ? `[MARKET MODE]\nStay strictly within stocks, ETFs, investing education, Market Sentinel, Opportunity Watch, SEC/company fundamentals, valuation, market news, and the user's portfolio. Do not route to Job Search, ClearCFO, email, calendar, or unrelated projects even if similar words such as "opportunity" appear. Check available market/portfolio state before suggesting follow-up questions; never suggest portfolio performance/allocation questions when there are no holdings. This mode informs and teaches; it does not place trades.\n\nUser request: ${message}` : message;
+    const scopedMessage = scope === 'market' ? `[MARKET MODE]\nStay strictly within stocks, ETFs, market monitoring, Market Sentinel, Opportunity Watch, SEC/company fundamentals, valuation, market news, and the user's portfolio. Do not route to Job Search, ClearCFO, email, calendar, or unrelated projects even if similar words such as "opportunity" appear. Lead with a concrete monitoring recommendation or say no action is warranted. Use current dated quotes and verified company evidence. Rank up to three research candidates. For each give what changed, why it matters, the downside and a specific follow-up trigger. Never infer holdings from benchmarks. State gaps or stale data. Do not quiz the user, ask for tickers, suggest questions, teach lessons or execute trades.\n\nUser request: ${message}` : message;
     const result = await runAgent(scopedMessage, image, rawFileIds);
     if (pool) {
       await pool.query('INSERT INTO agent_messages(role,content) VALUES($1,$2)', ['user', message || (rawFileIds.length ? '[Excel files attached]' : '[Image attached]')]);
