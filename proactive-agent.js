@@ -29,7 +29,7 @@ function collectProactiveSignals(context, now=new Date()){
   }
   const market=context?.priorityContext?.market||{};
   for(const item of market.material||market.investigations||[]){
-    signals.push({kind:'market',priority:70,title:`Market: ${item.ticker||'material event'}`,detail:item.summary||item.driver||'Market Sentinel found a material change.'});
+    signals.push({kind:'market',priority:70,title:`Market: ${item.ticker||'material event'}`,...(item.suggestion?{marketKey:[item.ticker,item.asOf?.slice(0,10),Math.sign(item.changePct),item.driver,Math.floor(Math.abs(item.changePct)/3)].join('|')}:{}),detail:item.suggestion||item.summary||item.driver||'Market Sentinel found a material change.'});
   }
   const emails=[...(context?.priorityContext?.email?.yahoo||[]),...(context?.priorityContext?.email?.gmail||[])];
   for(const e of emails){
@@ -47,14 +47,14 @@ async function runProactiveCheck({pool,getContext,notify,now=new Date()}){
   const context=await getContext();
   const signals=collectProactiveSignals(context,now);
   if(!signals.length)return {notify:false,reason:'no_material_change',signals:[]};
-  const key=signalKey(signals);
+  const key=signalKey(signals.map(s=>s.marketKey||s));
   const prior=await pool.query('SELECT attention_key,notification_sent FROM proactive_attention_runs WHERE notification_sent=TRUE ORDER BY checked_at DESC LIMIT 1');
   if(prior.rows[0]?.attention_key===key && prior.rows[0]?.notification_sent){
     await pool.query('INSERT INTO proactive_attention_runs(attention_key,notification_sent) VALUES($1,FALSE)',[key]);
     return {notify:false,reason:'already_notified',signals};
   }
   const message=['Jarvis noticed something that may need your attention:',...signals.map(s=>`• ${s.title} — ${s.detail}`)].join('\n');
-  await notify(message);
+  await notify(message,signals);
   await pool.query('INSERT INTO proactive_attention_runs(attention_key,notification_sent) VALUES($1,TRUE)',[key]);
   return {notify:true,reason:'new_material_attention',signals};
 }

@@ -58,11 +58,31 @@ async function investigateMove(pool,item){
 }
 async function investigateMaterialMoves(pool,items=[]){return Promise.all(items.map(x=>investigateMove(pool,x)));}
 
+function monitorSuggestion(item){
+ const next={
+ 'company-specific':'Check the latest company announcement for changes to earnings or guidance.',
+ 'sector-wide':'Compare peers before treating this as a company-specific move.',
+ 'broad-market':'Compare the broad market before acting on this move.',
+ unclear:'Wait for a verified catalyst. Price movement alone does not explain the cause.'
+ };
+ return item.ticker+' '+(item.changePct>=0?'up ':'down ')+Math.abs(item.changePct).toFixed(1)+'% · '+(next[item.driver]||next.unclear);
+}
+function usable(q,now=Date.now()){
+ const age=now-Date.parse(q.asOf);
+ return !q.stale&&Number.isFinite(q.changePct)&&age>=-300000&&age<24*3600000;
+}
 async function getMarketSentinelState(pool){
   const watchlist=await listWatchlist(pool); const active=watchlist.filter(x=>x.enabled);
-  const quotes=await Promise.all(active.map(async x=>({ticker:x.ticker,note:x.note,...await getQuote(x.ticker)})));
-  const material=quotes.filter(q=>Number.isFinite(Number(q.changePct))&&Math.abs(Number(q.changePct))>=3);
-  const investigations=await investigateMaterialMoves(pool,material);
-  return {watchlist:quotes,material,investigations};
+  const targets=active.length?active:['SPY','QQQ','IWM'].map(ticker=>({ticker}));
+  const quotes=await Promise.all(targets.map(async x=>{
+    try{return {...await getQuote(x.ticker),ticker:x.ticker,note:x.note};}
+    catch{return {ticker:x.ticker,stale:true};}
+  }));
+  const fresh=quotes.filter(q=>usable(q));
+  const moves=fresh.filter(q=>Math.abs(q.changePct)>=3).sort((a,b)=>Math.abs(b.changePct)-Math.abs(a.changePct));
+  const investigations=await investigateMaterialMoves(pool,moves);
+  const material=investigations.map(x=>({...x,suggestion:monitorSuggestion(x)}));
+  return {watchlist:active.length?quotes:[],benchmarks:active.length?[]:quotes,material,investigations,
+    checked:fresh.length,total:quotes.length,checkedAt:new Date().toISOString()};
 }
-module.exports={normalizeTicker,initMarketSentinelDb,listWatchlist,addWatch,removeWatch,getMarketSentinelState,classifyDriver,investigateMove,investigateMaterialMoves};
+module.exports={usable,monitorSuggestion,normalizeTicker,initMarketSentinelDb,listWatchlist,addWatch,removeWatch,getMarketSentinelState,classifyDriver,investigateMove,investigateMaterialMoves};
