@@ -20,11 +20,14 @@ test('mobile task dialog queues, escapes and closes at narrow phone widths',{ski
  const el=id=>document.getElementById(id);
  el('jobsOpen').click();
  await new Promise(r=>setTimeout(r,40));
+ const home=document.querySelector('#pcPanel label');
+ 
+ const readable=el('pcApp').offsetHeight>0 && el('pcSend').offsetHeight>0 && getComputedStyle(home).color==='rgb(101, 235, 255)' && getComputedStyle(el('jobHealth')).color==='rgb(206, 224, 242)' && getComputedStyle(home.closest('dialog')).backgroundColor==='rgb(12, 25, 41)';
  el('jobText').value='<b>example</b>';
  el('jobSubmit').click();
  await new Promise(r=>setTimeout(r,40));
  const dialog=document.querySelector('#jobForm').closest('dialog');
- const ok=dialog.open && dialog.scrollWidth<=dialog.clientWidth+1 && document.querySelector('#jobList summary')?.textContent==='<b>example</b>' && !document.querySelector('#jobList b');
+ const ok=readable && dialog.open && dialog.scrollWidth<=dialog.clientWidth+1 && document.querySelector('#jobList summary')?.textContent==='<b>example</b>' && !document.querySelector('#jobList b');
  el('jobsClose').click();
  document.body.setAttribute('data-outcome',ok&&!dialog.open?'passed':'failed');
  })();
