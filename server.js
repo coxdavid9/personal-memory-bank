@@ -721,6 +721,8 @@ async function runAgent(message, imageDataUrl = null, fileIds = []) {
   const direct = plain && !live.report(message) && reads.intent(message);
   const reporting = plain && (live.report(message) || direct?.mail);
   const runRead = (name,args,execute)=>executeSkill(name,args,{pool,execute});
+  const inboxReview=require('./inbox-review');
+  if(plain && inboxReview.matches(message))return inboxReview.review(pool,runRead,emailClients.yahoo);
   const daily = require('./daily');
   const brief = reporting && live.briefing(message);
   const evidencePromise = reporting && !direct?.mail ? live.collect(runRead) : null;

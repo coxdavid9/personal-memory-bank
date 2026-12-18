@@ -54,7 +54,11 @@ function createJobs({pool,run,notify}){
         try{
           const result=await run(job.prompt);
           await finish(job.id,result?.waiting?'approval requested':'completed',result?.waiting?result.text:result,'agent');
-        }catch{await finish(job.id,'failed','Check chat and approvals before retrying.','agent');}
+         }catch(error){
+          const inbox=error?.code==='INBOX_REVIEW_FAILED';
+          console.warn('Background job failed',job.id,inbox?'inbox':error?.name==='TimeoutError'?'timeout':'agent');
+          await finish(job.id,'failed',inbox?'Yahoo inbox review unavailable. Check the email connection and retry. No emails sent.':'Check chat and approvals before retrying.','agent');
+        }
       }
       if(notify?.enabled()){
         const {rows:[n]}=await pool.query(`UPDATE jarvis_jobs SET attempts=attempts+1,retry=now()+interval '3 minutes'
