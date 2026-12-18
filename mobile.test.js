@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const {spawnSync}=require('node:child_process');
-test('mobile task dialog queues, escapes and closes at narrow phone widths',{skip:!process.env.GITHUB_ACTIONS},t=>{
+test('mobile task dialog queues, escapes and closes with a pinned close button on phones and desktop',{skip:!process.env.GITHUB_ACTIONS},t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'jarvis-ui-'));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const page=fs.readFileSync('public/index.html','utf8').replace(/<script[\s\S]*?<\/script>/g,'');
@@ -28,12 +28,19 @@ test('mobile task dialog queues, escapes and closes at narrow phone widths',{ski
  await new Promise(r=>setTimeout(r,40));
  const dialog=document.querySelector('#jobForm').closest('dialog');
  const ok=readable && dialog.open && dialog.scrollWidth<=dialog.clientWidth+1 && document.querySelector('#jobList strong')?.textContent==='<b>example</b>' && !document.querySelector('#jobList b') && !el('jobList').textContent.includes('#1') && !el('jobList').textContent.includes('hidden answer');
- el('jobsClose').click();
- document.body.setAttribute('data-outcome',ok&&!dialog.open?'passed':'failed');
+ const close=el('jobsClose');
+ for(let i=0;i<35;i++)el('jobList').append(el('jobList').firstElementChild.cloneNode(true));
+ dialog.scrollTop=0;
+ const before=close.getBoundingClientRect().top;
+ dialog.scrollTop=dialog.scrollHeight;
+ const rect=close.getBoundingClientRect();
+ const pinned=dialog.scrollTop>100 && Math.abs(before-rect.top)<2 && rect.bottom<dialog.getBoundingClientRect().bottom;
+ close.click();
+ document.body.setAttribute('data-outcome',ok&&pinned&&!dialog.open?'passed':[ok,pinned,before,rect.top].join('-'));
  })();
  </script>`;
  fs.writeFileSync(path.join(dir,'test.html'),page.replace('</body>',()=>fixture+'</body>'));
- for(const width of [320,390,430]){
+ for(const width of [320,390,430,1280]){
   const frame=path.join(dir,'frame.html');
   fs.writeFileSync(frame,`<html><head><title>pending</title></head><body><iframe width="${width}" height="790" src="test.html" onload="setTimeout(()=>document.title=this.contentDocument.body.dataset.outcome,500)"></iframe>`);
   const r=spawnSync('google-chrome',['--headless','--no-sandbox','--disable-gpu','--disable-background-networking','--allow-file-access-from-files','--virtual-time-budget=1600','--dump-dom','file://'+frame],{encoding:'utf8',timeout:20000});
