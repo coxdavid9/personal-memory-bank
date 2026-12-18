@@ -89,3 +89,15 @@ test('PostgreSQL handles opt-in, completion, retries and duplicate ticks', {skip
   await receive('/pause',3);
   assert.equal(bridge.enabled(),false);
 });
+
+test('welcome recovers from a rejected reply without invoking the agent',async()=>{
+ const {config,calls,chats}=fixture();
+ let failed=false;
+ const bot=createTelegram({...config,request:async(url,opts)=>{
+  if(url.endsWith('/sendMessage')&&!failed){failed=true;return {ok:false,status:503,json:async()=>({ok:false})};}
+  return config.request(url,opts);
+ }});
+ await bot.init();
+ const status=await bot.incoming({get:()=>calls[0].secret_token,body:{update_id:22,message:{chat:{type:'private',id:123},from:{id:123},date:Date.now()/1000,text:'/start'}}},{sendStatus:n=>n});
+ assert.equal(status,204);assert.equal(failed,true);assert.match(calls[1].text,/Jarvis connected/);assert.deepEqual(chats,[]);
+});
